@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1 (2026-12-06)
+
+- Plugin, ready for the Claude Code plugin directory: the SessionStart hook is a small `node` script (no shell) that
+  runs aftercheck only in projects with `.aftercheck/`; the hook and MCP server pin the exact aftercheck version; the
+  plugin folder has its own README with a privacy section; `plugin.json` links documentation, support and privacy.
+  `npm run build` keeps the pinned versions, `plugin.json` and `server.json` in step with `package.json`.
+
 ## 0.3.0 (2026-12-06)
 
 - **`github` source, no key needed.** CI failure rate on the branch, new bug reports (`labels: [bug]` by default) and

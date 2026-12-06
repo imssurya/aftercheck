@@ -39,12 +39,18 @@ describe("package and integration files", () => {
   it("has a valid Claude Code plugin and marketplace", () => {
     expect(json("claude-plugin/.claude-plugin/plugin.json")).toMatchObject({ name: "aftercheck" });
     const hooks = JSON.stringify(json("claude-plugin/hooks/hooks.json"));
-    expect(hooks).toContain("SessionStart");
-    expect(hooks).toContain("aftercheck@0 hook session-start");
+    // The plugin directory wants hooks that don't run through a shell, and exact package versions.
+    expect(hooks).not.toMatch(/\[ -d|\|\||&&/);
     expect(json("claude-plugin/hooks/hooks.json")).toMatchObject({
-      hooks: { Stop: [{ hooks: [{ type: "command", command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/scripts/stop-guard.mjs"] }] }] },
+      hooks: {
+        SessionStart: [{ hooks: [{ type: "command", command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/scripts/session-start.mjs"] }] }],
+        Stop: [{ hooks: [{ type: "command", command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/scripts/stop-guard.mjs"] }] }],
+      },
     });
-    expect(json("claude-plugin/.mcp.json")).toEqual({ mcpServers: { aftercheck: { command: "npx", args: ["--yes", "aftercheck@0", "mcp"] } } });
+    const version = String(json("package.json").version);
+    expect(json("claude-plugin/.mcp.json")).toEqual({ mcpServers: { aftercheck: { command: "npx", args: ["--yes", `aftercheck@${version}`, "mcp"] } } });
+    expect(read("claude-plugin/scripts/session-start.mjs")).toContain(`"aftercheck@${version}", "hook", "session-start"`);
+    expect(read("claude-plugin/README.md").split(/\s+/).length).toBeGreaterThanOrEqual(40);
     expect(json(".claude-plugin/marketplace.json")).toMatchObject({ plugins: [{ name: "aftercheck", source: "./claude-plugin" }] });
     expect(read("claude-plugin/skills/aftercheck/SKILL.md")).toMatch(/^---\nname: aftercheck\ndescription: /);
   });

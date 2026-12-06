@@ -1,6 +1,6 @@
 {
   "name": "aftercheck",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Agent follow-ups for shipped changes, kept in the repo (.aftercheck/*.yml). Shows due follow-ups when a session starts, makes sure Claude records the checks it defers (the follow-up guard), and gives Claude tools to record, run and close them.",
   "icon": "assets/icon.png",
   "author": {
@@ -17,6 +17,9 @@
   ],
   "homepage": "https://github.com/imssurya/aftercheck#readme",
   "repository": "https://github.com/imssurya/aftercheck",
+  "documentationUrl": "https://github.com/imssurya/aftercheck#readme",
+  "supportUrl": "https://github.com/imssurya/aftercheck/issues",
+  "privacyPolicyUrl": "https://github.com/imssurya/aftercheck/blob/main/claude-plugin/README.md#privacy",
   "network": {
     "hosts": [
       "registry.npmjs.org",

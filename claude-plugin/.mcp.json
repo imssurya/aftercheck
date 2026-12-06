@@ -2,7 +2,11 @@
   "mcpServers": {
     "aftercheck": {
       "command": "npx",
-      "args": ["--yes", "aftercheck@0", "mcp"]
+      "args": [
+        "--yes",
+        "aftercheck@0.3.1",
+        "mcp"
+      ]
     }
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "aftercheck",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Agent follow-ups for shipped changes: record \"check this metric in 5 days\" in the repo, get reminded when it's due, and let any agent run the check.",
   "keywords": [
     "agent-followup",
@@ -50,7 +50,7 @@
     "node": ">=20.12"
   },
   "scripts": {
-    "build": "node scripts/clean.mjs && tsc -p tsconfig.build.json && node scripts/write-schema.mjs && node scripts/build-guard.mjs",
+    "build": "node scripts/clean.mjs && tsc -p tsconfig.build.json && node scripts/write-schema.mjs && node scripts/build-plugin.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "oxlint --deny-warnings src tests scripts",
     "test": "vitest run",
