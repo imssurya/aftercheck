@@ -22,6 +22,9 @@ When you ship something whose effect shows later, call the `add_followup` tool (
 
 Then tell the user what you recorded, and commit the file with the change.
 
+If the follow-up guard stops your turn ("You told the user to check something later…"), record that follow-up with
+`add_followup` and tell the user in one line, or say briefly why it isn't needed.
+
 ## When follow-ups are due
 
 The session start lists them. Mention them briefly. If the user wants, call `run_check` with the id and report the

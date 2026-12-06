@@ -22,7 +22,7 @@ to take it. [CONTRIBUTING.md](CONTRIBUTING.md) has the step-by-step guide and th
 | [#12](https://github.com/imssurya/aftercheck/issues/12) | Source: EAS Update insights | ★★★ |
 | [#13](https://github.com/imssurya/aftercheck/issues/13) | Source: Datadog | ★★ |
 | [#14](https://github.com/imssurya/aftercheck/issues/14) | Source: Stripe | ★★ |
-| [#15](https://github.com/imssurya/aftercheck/issues/15) | Agent integrations: Cursor, Codex and Gemini CLI | ★ |
+| [#15](https://github.com/imssurya/aftercheck/issues/15) | Agent hooks: Codex, Gemini CLI and Antigravity | ★★ |
 
 Every issue shares the same "done when":
 
@@ -234,16 +234,19 @@ Difficulty: ★ a good first issue, ★★ needs some API reading, ★★★ aut
 - **Variables:** `STRIPE_API_KEY` (secret; recommend a restricted read-only key in the docs).
 - **Values:** `after`, `baseline` (per day), `after_total`, `baseline_total`, `count_after`, `count_baseline`.
 
-## 15. Agent integrations: Cursor, Codex and Gemini CLI ★ · [#15](https://github.com/imssurya/aftercheck/issues/15)
+## 15. Agent hooks: Codex, Gemini CLI and Antigravity ★★ · [#15](https://github.com/imssurya/aftercheck/issues/15)
 
-**Why:** aftercheck is agent-agnostic, but each agent reads instructions from its own place.
+**Why:** `aftercheck init` already gives these agents the instructions and the MCP server (0.2.0). What only Claude
+Code has so far is the two hooks: due follow-ups at session start, and the follow-up guard at stop. Codex, Gemini CLI
+and Antigravity all have hooks now, so each can get them too.
 
-- **Cursor:** `aftercheck init --cursor` writes `.cursor/rules/aftercheck.mdc` (front matter: `description`,
-  `alwaysApply: true`) with the text of `snippets/agents.md`, and prints how to add the MCP server to
-  `.cursor/mcp.json`.
-- **Codex:** `AGENTS.md` already works (`aftercheck init --snippet AGENTS.md`); document adding the MCP server to
-  `~/.codex/config.toml` (`[mcp_servers.aftercheck]`).
-- **Gemini CLI:** `aftercheck init --gemini` adds the snippet to `GEMINI.md` and, if Gemini CLI's SessionStart hook
-  takes the same shape, the hook (`aftercheck hook session-start --format text`) to `.gemini/settings.json`.
-- **Done when:** each writer is idempotent (re-running doesn't duplicate), is tested like `mergeHook` and
-  `mergeSnippet` in `src/cli/commands/init.ts`, and the README's Agents section lists it.
+- **Where:** add a `hooks` writer for the agent in `src/setup/agents.ts` / `src/setup/setup.ts`, next to Claude Code's
+  (see `mergeHooks` in `src/setup/writers.ts`).
+- **Codex:** `.codex/hooks.json` (trusted projects; each hook is approved by hash). Stop continues with
+  `{"decision":"block","reason":"…"}`, the same as Claude Code. Check what its Stop input contains: the guard needs
+  the last assistant message (`last_assistant_message`, or a transcript it can read).
+- **Gemini CLI:** hooks in `.gemini/settings.json` (timeouts in ms). SessionStart takes
+  `hookSpecificOutput.additionalContext`; the closest to Stop is AfterAgent, which retries with `decision: "deny"`.
+- **Antigravity CLI:** `.agents/hooks.json`; its Stop continues with `{"decision":"continue","reason":"…"}`.
+- **Done when:** one agent per PR is fine; the writer is idempotent and tested like Claude Code's; the guard's
+  input/output differences are handled in `src/guard/stop-guard.ts` with a test; the README's Agents table has a ✓.

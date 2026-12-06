@@ -22,8 +22,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
-      - name: The committed JSON Schema is current
-        run: git diff --exit-code schema/
+      - name: Generated files (JSON Schema, plugin guard) are current
+        run: git diff --exit-code schema/ claude-plugin/scripts/
 
   node20:
     # The package supports Node 20.12+, while the dev tools need 22+: build on 22, run the CLI on 20.

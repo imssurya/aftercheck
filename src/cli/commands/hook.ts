@@ -1,4 +1,5 @@
 import { dueFollowups } from "../../core/actions.js";
+import { hookOutput, parseInput, stopGuard } from "../../guard/stop-guard.js";
 import { parseCommandArgs } from "../args.js";
 import { createContext, UsageError } from "../context.js";
 import type { CliIo, CommandContext } from "../context.js";
@@ -51,22 +52,37 @@ async function dueMessage(context: CommandContext): Promise<SessionStartMessage 
  * session start. Silent when nothing is due, and it never fails the session.
  */
 export async function hookCommand(args: string[], io: CliIo): Promise<number> {
-  const { values, positionals } = parseCommandArgs(args, { format: { type: "string" } });
+  const { values, positionals } = parseCommandArgs(args, { format: { type: "string" }, verbose: { type: "boolean" } });
   if (values.help) {
     io.stdout(
       [
         "aftercheck hook session-start [--format claude|text]",
+        "aftercheck hook stop [--verbose]",
         "",
-        "  For an agent's SessionStart hook. Prints nothing when nothing is due.",
-        "  claude (default): JSON with systemMessage (shown to the person) and additionalContext (for the agent).",
-        "  text: plain text, for agents whose hooks add stdout to the context.",
+        "  session-start: for an agent's SessionStart hook. Prints nothing when nothing is due.",
+        "    claude (default): JSON with systemMessage (shown to the person) and additionalContext (for the agent).",
+        "    text: plain text, for agents whose hooks add stdout to the context.",
+        "  stop: the follow-up guard, for Claude Code's Stop hook (reads the hook's JSON on stdin). When Claude's",
+        "    last message defers a check (\"watch the error rate for a few days\") and no follow-up was recorded in",
+        "    that turn, it asks Claude to record one. Only in repos with .aftercheck/; AFTERCHECK_GUARD=off turns it off.",
+        "    --verbose says why it did or didn't step in (on stderr).",
         "",
       ].join("\n"),
     );
     return 0;
   }
   const event = positionals[0] ?? "session-start";
-  if (event !== "session-start") throw new UsageError(`Unknown hook "${event}". Supported: session-start`);
+  if (event === "stop") {
+    try {
+      const decision = stopGuard(parseInput(await io.readStdin()), io.env, { cwd: io.cwd, now: io.now });
+      io.stdout(hookOutput(decision));
+      if (values.verbose) io.stderr(`aftercheck guard: ${decision.block ? `asked Claude to record "${decision.sentence}"` : decision.why}\n`);
+    } catch (error) {
+      io.stderr(`aftercheck hook: ${error instanceof Error ? error.message : String(error)}\n`);
+    }
+    return 0;
+  }
+  if (event !== "session-start") throw new UsageError(`Unknown hook "${event}". Supported: session-start, stop`);
   const format = values.format ?? "claude";
   if (format !== "claude" && format !== "text") throw new UsageError("--format is claude or text");
   try {

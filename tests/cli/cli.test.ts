@@ -171,22 +171,48 @@ describe("cli", () => {
     expect(json.sources.map((source: { name: string }) => source.name)).toEqual(["manual", "posthog", "sentry"]);
   });
 
-  it("init sets up the folder, hook, workflow and agent snippet idempotently", async () => {
-    const repo = await tempRepo({ "AGENTS.md": "# Agents\n\nBe nice.\n", ".claude/settings.json": '{ "model": "opus" }' });
-    const args = ["init", "--hook", "--workflow", "--snippet", "AGENTS.md"];
-    const first = await runCli(args, { cwd: repo });
+  it("init sets up the agents it finds, keeps other settings, and is safe to re-run", async () => {
+    const repo = await tempRepo({
+      "AGENTS.md": "# Agents\n\nBe nice.\n",
+      ".claude/settings.json": '{ "model": "opus" }',
+      ".github/workflows/ci.yml": "name: ci\n",
+    });
+    const first = await runCli(["init", "--snippet", "AGENTS.md"], { cwd: repo });
     expect(first.code).toBe(0);
-    await runCli(args, { cwd: repo });
+    expect(first.stdout).toContain("aftercheck init: Claude Code (detected)");
+    expect(first.stdout).toMatch(/create\s+CLAUDE\.md/);
+    expect(first.stdout).toMatch(/create\s+\.mcp\.json/);
+    expect(first.stdout).toMatch(/create\s+\.github\/workflows\/aftercheck\.yml/);
+
+    const second = await runCli(["init", "--snippet", "AGENTS.md", "--json"], { cwd: repo });
+    const actions = JSON.parse(second.stdout).changes.map((item: { action: string }) => item.action);
+    expect(new Set(actions)).toEqual(new Set(["unchanged"]));
+
     const settings = JSON.parse(await readFile(path.join(repo, ".claude/settings.json"), "utf8"));
     expect(settings.model).toBe("opus");
-    expect(settings.hooks.SessionStart).toEqual([
-      { hooks: [{ type: "command", command: "npx --yes aftercheck hook session-start", timeout: 30 }] },
-    ]);
+    expect(settings.hooks.SessionStart[0].hooks[0].command).toBe(
+      '[ -d "$CLAUDE_PROJECT_DIR/.aftercheck" ] && npx --yes aftercheck@0 hook session-start || true',
+    );
+    expect(settings.hooks.Stop[0].hooks[0].command).toBe(
+      '[ -f "$CLAUDE_PROJECT_DIR/.claude/hooks/aftercheck-guard.mjs" ] && node "$CLAUDE_PROJECT_DIR/.claude/hooks/aftercheck-guard.mjs" || true',
+    );
+    const guard = await readFile(path.join(repo, ".claude/hooks/aftercheck-guard.mjs"), "utf8");
+    expect(guard).toMatch(/^\/\/ The aftercheck follow-up guard \(Claude Code Stop hook\), written by `aftercheck init`\./);
+    expect(guard).toContain("export function stopGuard(");
     const agents = await readFile(path.join(repo, "AGENTS.md"), "utf8");
     expect(agents.startsWith("# Agents\n\nBe nice.\n\n<!-- aftercheck:start -->")).toBe(true);
     expect(agents.match(/aftercheck:start/g)).toHaveLength(1);
     expect(await readdir(path.join(repo, ".aftercheck"))).toEqual(["README.md"]);
-    expect(await readFile(path.join(repo, ".github/workflows/aftercheck.yml"), "utf8")).toContain("report --notify");
+  });
+
+  it("init --dry-run writes nothing, and rejects unknown agents", async () => {
+    const repo = await tempRepo({ ".cursor/rules/x.mdc": "x" });
+    const dry = await runCli(["init", "--dry-run"], { cwd: repo });
+    expect(dry.stdout).toContain("Cursor (Grok Build) (detected)  [dry run: nothing written]");
+    expect(await readdir(repo)).toEqual([".cursor", ".git"]);
+    const bad = await runCli(["init", "--agents", "claude,vim"], { cwd: repo });
+    expect(bad.code).toBe(2);
+    expect(bad.stderr).toContain('Unknown agent "vim"');
   });
 
   describe("hook session-start", () => {
@@ -201,6 +227,17 @@ describe("cli", () => {
 
       const text = await runCli(["hook", "session-start", "--format", "text"], { cwd: repo, now: NOW });
       expect(text.stdout).toMatch(/^aftercheck: 1 follow-up is due in this repo \(today is 2026-12-06\):/);
+    });
+
+    it("hook stop asks Claude to record a deferred check, and explains itself with --verbose", async () => {
+      const repo = await tempRepo({ ".aftercheck/README.md": "x" });
+      const stdin = JSON.stringify({ stop_hook_active: false, last_assistant_message: "Done. Check the funnel in 5 days.", cwd: repo });
+      const blocked = await runCli(["hook", "stop", "--verbose"], { cwd: repo, now: NOW, stdin });
+      expect(blocked.code).toBe(0);
+      expect(JSON.parse(blocked.stdout)).toMatchObject({ decision: "block" });
+      expect(blocked.stderr).toBe('aftercheck guard: asked Claude to record "Check the funnel in 5 days."\n');
+      const quiet = await runCli(["hook", "stop", "--verbose"], { cwd: repo, now: NOW, stdin: "{oops" });
+      expect(quiet).toEqual({ code: 0, stdout: "", stderr: "aftercheck guard: no deferred check in the last message\n" });
     });
 
     it("stays silent when nothing is due or there is no folder, and never fails", async () => {

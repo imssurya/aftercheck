@@ -61,11 +61,27 @@ describe("MCP tools", () => {
     expect((await byName("list_due").call({})).text).toBe("Nothing is due (today is 2026-12-06).");
   });
 
+  it("treats null as not set, as agents often send it", async () => {
+    const { byName } = await tools();
+    const result = await byName("add_followup").call({
+      title: "Retries",
+      due: "3d",
+      expect: "Fewer timeouts",
+      owner: null,
+      change: { summary: "Raise RETRIES", pr: null, shipped: null },
+      checks: [{ source: "sentry", org: "acme", window: null }],
+    });
+    expect(result.isError).toBeUndefined();
+    expect(result.text).toContain("Created");
+  });
+
   it("returns readable tool errors for bad input", async () => {
     const { byName } = await tools();
     const bad = await byName("add_followup").call({ title: "x", due: "1d" });
     expect(bad).toMatchObject({ isError: true });
     expect(bad.text).toContain("expect:");
+    const badPr = await byName("add_followup").call({ title: "x", due: "1d", expect: "e", change: { pr: true } });
+    expect(badPr.text).toContain("change.pr: Expected number or string");
     const badCheck = await byName("add_followup").call({ title: "x", due: "1d", expect: "e", checks: [{ source: "posthog" }] });
     expect(badCheck.text).toContain("A PostHog check needs either funnel");
     const missing = await byName("run_check").call({ id: "nope" });

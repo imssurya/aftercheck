@@ -1,4 +1,7 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
 import { parseFollowup } from "../src/core/store.js";
@@ -27,9 +30,42 @@ describe("package and integration files", () => {
     const hooks = JSON.stringify(json("claude-plugin/hooks/hooks.json"));
     expect(hooks).toContain("SessionStart");
     expect(hooks).toContain("aftercheck@0 hook session-start");
+    expect(json("claude-plugin/hooks/hooks.json")).toMatchObject({
+      hooks: { Stop: [{ hooks: [{ type: "command", command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/scripts/stop-guard.mjs"] }] }] },
+    });
     expect(json("claude-plugin/.mcp.json")).toEqual({ mcpServers: { aftercheck: { command: "npx", args: ["--yes", "aftercheck@0", "mcp"] } } });
     expect(json(".claude-plugin/marketplace.json")).toMatchObject({ plugins: [{ name: "aftercheck", source: "./claude-plugin" }] });
     expect(read("claude-plugin/skills/aftercheck/SKILL.md")).toMatch(/^---\nname: aftercheck\ndescription: /);
+  });
+
+  it("ships a self-contained guard script in the plugin (rebuilt by npm run build)", () => {
+    const script = new URL("../claude-plugin/scripts/stop-guard.mjs", import.meta.url).pathname;
+    const imports = readFileSync(script, "utf8").match(/^import .+ from "([^"]+)";$/gm) ?? [];
+    expect(imports.every((line) => /from "node:/.test(line))).toBe(true);
+    // tmpdir() is behind a symlink on macOS (/var → /private/var): the script must still run.
+    const repo = mkdtempSync(path.join(tmpdir(), "aftercheck-guard-"));
+    try {
+      mkdirSync(path.join(repo, ".aftercheck"));
+      const run = (message: string): string =>
+        spawnSync(process.execPath, [script], {
+          cwd: repo,
+          input: JSON.stringify({ last_assistant_message: message, cwd: repo }),
+          encoding: "utf8",
+          env: { PATH: process.env.PATH ?? "" },
+        }).stdout;
+      expect(JSON.parse(run("Watch the crash rate over the next few days."))).toMatchObject({ decision: "block" });
+      const copy = path.join(repo, "guard.mjs");
+      writeFileSync(copy, readFileSync(script));
+      const viaCopy = spawnSync(process.execPath, [copy], {
+        cwd: repo,
+        input: JSON.stringify({ last_assistant_message: "Check it in 5 days.", cwd: repo }),
+        encoding: "utf8",
+      }).stdout;
+      expect(viaCopy).toContain('"decision":"block"');
+      expect(run("All done.")).toBe("");
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   it("has a daily workflow that can write issues", () => {

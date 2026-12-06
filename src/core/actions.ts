@@ -7,7 +7,7 @@ import { getNotifier } from "../notifiers/index.js";
 import type { ClosedFollowup, NotifyResult } from "../notifiers/notifier.js";
 import { addDays, resolveDate } from "./dates.js";
 import { errorMessage } from "./redact.js";
-import { followupSchema, formatIssues } from "./schema.js";
+import { followupSchema, formatIssues, withoutNulls } from "./schema.js";
 import type { Followup } from "./schema.js";
 import { editFollowup, findFollowup, loadFollowups, slugify, writeNewFollowup } from "./store.js";
 import type { Store } from "./store.js";
@@ -47,10 +47,10 @@ export async function addFollowup(store: Store, input: AddInput, today: string):
   const candidate = {
     title: input.title,
     due,
-    owner: input.owner,
+    owner: input.owner ?? undefined,
     expect: input.expect,
-    change: input.change,
-    checks,
+    change: withoutNulls(input.change) ?? undefined,
+    checks: withoutNulls(checks),
     notify: input.notify ?? [],
     status: "open",
     created: today,

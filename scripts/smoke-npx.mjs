@@ -23,7 +23,13 @@ try {
     const out = execFileSync("npm", ["pack", "--json", "--pack-destination", work], { cwd: root, encoding: "utf8" });
     const [info] = JSON.parse(out);
     const files = info.files.map((file) => file.path);
-    for (const needed of ["dist/cli.js", "schema/followup.schema.json", "snippets/agents.md", "examples/github-workflow.yml"]) {
+    for (const needed of [
+      "dist/cli.js",
+      "schema/followup.schema.json",
+      "snippets/agents.md",
+      "examples/github-workflow.yml",
+      "claude-plugin/scripts/stop-guard.mjs",
+    ]) {
       if (!files.includes(needed)) throw new Error(`${needed} is missing from the package`);
     }
     if (files.some((file) => file.startsWith("tests/") || file.startsWith("src/"))) throw new Error("tests or src leaked into the package");
@@ -53,6 +59,25 @@ try {
   });
   step("npx aftercheck validate", () => {
     npx(["validate"]);
+  });
+  step("npx aftercheck init (Claude Code) writes a working guard", () => {
+    const plan = JSON.parse(npx(["init", "--agents", "claude", "--json"]));
+    if (!plan.changes.some((item) => item.file === ".claude/hooks/aftercheck-guard.mjs" && item.action === "create")) {
+      throw new Error(JSON.stringify(plan.changes));
+    }
+    // A fresh project: this repo already has a follow-up written seconds ago, which the guard would count.
+    const fresh = path.join(work, "fresh");
+    mkdirSync(path.join(fresh, ".aftercheck"), { recursive: true });
+    const out = execFileSync(process.execPath, [path.join(repo, ".claude/hooks/aftercheck-guard.mjs")], {
+      cwd: fresh,
+      encoding: "utf8",
+      input: JSON.stringify({ last_assistant_message: "Shipped. Check the error rate in 3 days.", cwd: fresh }),
+    });
+    if (!out.includes('"decision":"block"')) throw new Error(`guard did not block: ${out}`);
+  });
+  step("npx aftercheck hook stop", () => {
+    const out = npx(["hook", "stop"], JSON.stringify({ last_assistant_message: "All done.", cwd: repo }));
+    if (out !== "") throw new Error(out);
   });
   await new Promise((resolve, reject) => {
     process.stdout.write("- npx aftercheck mcp (initialize + tools/list) … ");

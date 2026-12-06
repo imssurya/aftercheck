@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0 (2026-12-06)
+
+- **The follow-up guard.** A Claude Code Stop hook: when Claude ends a turn by deferring a check ("watch the error
+  rate over the next few days") and no follow-up was recorded in that turn, it stops the turn once and asks Claude to
+  record one. Only in repos with `.aftercheck/`; it never loops (it lets the second stop through); about 40 ms;
+  `AFTERCHECK_GUARD=off` turns it off. In the plugin, and as `aftercheck hook stop`.
+- **One-command setup.** `npx aftercheck init` detects the agents a repo uses (Claude Code, Codex, Cursor, Gemini CLI,
+  Antigravity, Copilot, Devin) and writes their instructions and MCP config, plus Claude Code's hooks and the daily
+  workflow when the repo uses Actions. `--dry-run`, `--agents`, `--no-hooks`, `--no-mcp`, `--local`, `--cli`.
+  Re-running is safe. The old `--hook` flag is now the default; `--hook-command` still works. For Claude Code it
+  copies the guard to `.claude/hooks/aftercheck-guard.mjs` and runs it with `node` (~40 ms; through npx it was ~1 s
+  per turn).
+- `null` means "not set" for optional fields, in agent input (`"pr": null`) and YAML (`pr: ~`). Agents send it often;
+  before, the first `add_followup` failed. Union errors now say what's expected ("Expected number or string").
+- `npm run check` builds before testing, so tests run the freshly built plugin guard.
+
 ## 0.1.2 (2026-12-06)
 
 - Sentry compares with the baseline. It also counts issues first seen in the baseline window before the change

@@ -1,0 +1,216 @@
+import { mkdir, readFile, symlink, utimes, writeFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  findDeferredCheck,
+  findFollowupDir,
+  hookOutput,
+  isEntryPoint,
+  parseInput,
+  readTurn,
+  recordsFollowup,
+  stopGuard,
+} from "../../src/guard/stop-guard.js";
+import { tempRepo } from "../helpers/temp.js";
+
+const NOW = new Date("2026-12-06T10:00:10Z");
+const FIXTURE = new URL("../fixtures/transcripts/turn-without-followup.jsonl", import.meta.url).pathname;
+
+/**
+ * Calibration. Sentences the guard must catch, and near-misses it must leave alone.
+ * To teach it a new phrasing: add it to PHRASES in src/guard/stop-guard.ts and a row here.
+ */
+const SHOULD_TRIGGER = [
+  "Check the sign-up rate in five days.",
+  "Keep an eye on Sentry this week.",
+  "Once it's live, compare conversion with last week.",
+  "Re-measure on Tuesday after the release.",
+  "I'd check the crash-free rate again in 3 days.",
+  "Watch the error rate over the next few days.",
+  "Verify that the funnel holds after the rollout.",
+  "Let's revisit the numbers next week.",
+  "Monitor p95 latency for a couple of days.",
+  "Look at the dashboard tomorrow to confirm nothing regressed.",
+  "Check back in a week to see whether retention moved.",
+  "Make sure sign-ups recover after the deploy.",
+  "Confirm the bill dropped on 3 Jan.",
+  "Review the new Sentry issues on Dec 11.",
+  "Track installs post-release.",
+  "See whether the badge confuses anyone once the build is rolled out.",
+  "Follow up on the store review in two days.",
+  "Compare the conversion rate on 2026-12-11.",
+  "Once the update is live, check the ANR rate.",
+  "You may want to re-check the cache hit ratio in 24 hours.",
+  "Double-check the refunds over the coming week.",
+  "Circle back on the pricing test.",
+  "- Check the Play vitals 7 days from now.",
+  "We should see if the change sticks next month.",
+  "Then monitor the queue depth after it ships.",
+];
+
+const SHOULD_NOT_TRIGGER = [
+  "I checked the logs and the error is gone.",
+  "Run the tests again.",
+  "This will take a few days to build.",
+  "Check the README for details.",
+  "I'll check the file next.",
+  "Verify the config before you commit.",
+  "The release went out three days ago.",
+  "I compared the two outputs.",
+  "Review this week's changes in the PR description.",
+  "The cache keeps entries for 7 days.",
+  "Watch out for the trailing comma.",
+  "Make sure the token has the event:read scope.",
+  "Monitoring is already set up in Datadog.",
+  "The job runs every day at 06:00.",
+  "I may change this later if you want.",
+  "Confirm that you want me to proceed.",
+  "Check that this release builds on Android.",
+  "Tracked down the bug to the image cache.",
+  "Look at src/cache.ts for the change.",
+  "The market data updates every 5 minutes.",
+];
+
+describe("findDeferredCheck", () => {
+  it.each(SHOULD_TRIGGER)("catches: %s", (sentence) => {
+    expect(findDeferredCheck(`I made the change.\n\n${sentence}`)).toBe(sentence.replace(/^- /, ""));
+  });
+
+  it.each(SHOULD_NOT_TRIGGER)("leaves alone: %s", (sentence) => {
+    expect(findDeferredCheck(`Done.\n\n${sentence}`)).toBeUndefined();
+  });
+
+  it("ignores code blocks and quotes", () => {
+    expect(findDeferredCheck("Here:\n```\n# check the rate in 5 days\n```\n> keep an eye on it this week\nAll set.")).toBeUndefined();
+  });
+
+  it("stays quiet when the message already records the follow-up", () => {
+    expect(findDeferredCheck("I recorded a follow-up: check the funnel in 5 days.")).toBeUndefined();
+    expect(findDeferredCheck("Saved .aftercheck/2026-12-06-x.yml. Check it in 5 days.")).toBeUndefined();
+    expect(findDeferredCheck("I added an aftercheck follow-up to compare conversion next week.")).toBeUndefined();
+  });
+
+  it("still steps in when Claude only offers to record it", () => {
+    // Seen in a real run: an offer is not a follow-up.
+    const text = "Over the next few days, watch the timeout rate. I can record these as an aftercheck follow-up if you want them tracked.";
+    expect(findDeferredCheck(text)).toBe("Over the next few days, watch the timeout rate.");
+  });
+
+  it("shortens very long sentences", () => {
+    const long = `Check ${"the rate ".repeat(40)}in five days.`;
+    expect(findDeferredCheck(long)?.length).toBeLessThanOrEqual(220);
+  });
+});
+
+describe("isEntryPoint", () => {
+  it("matches the running script even through a symlinked folder", async () => {
+    const repo = await tempRepo({ "real/guard.mjs": "// x\n" });
+    await symlink(path.join(repo, "real"), path.join(repo, "link"));
+    const url = pathToFileURL(path.join(repo, "real/guard.mjs")).href;
+    expect(isEntryPoint(path.join(repo, "link/guard.mjs"), url)).toBe(true);
+    expect(isEntryPoint(path.join(repo, "real/other.mjs"), url)).toBe(false);
+    expect(isEntryPoint(undefined, url)).toBe(false);
+  });
+});
+
+describe("transcripts", () => {
+  it("reads only the current turn, skipping subagents and other entry types", async () => {
+    const turn = readTurn(await readFile(FIXTURE, "utf8"));
+    expect(turn.startedAt?.toISOString()).toBe("2026-12-06T10:00:00.000Z");
+    expect(turn.recorded).toBe(false); // the earlier turn's add_followup and the sidechain's don't count
+    expect(turn.lastText).toBe("Photos now load from the cache. Keep an eye on the error rate over the next few days.");
+  });
+
+  it("recognises every way of recording a follow-up", () => {
+    expect(recordsFollowup({ type: "tool_use", name: "mcp__aftercheck__add_followup", input: {} })).toBe(true);
+    expect(recordsFollowup({ type: "tool_use", name: "mcp__plugin_aftercheck_aftercheck__add_followup", input: {} })).toBe(true);
+    expect(recordsFollowup({ type: "tool_use", name: "Bash", input: { command: "npx --yes aftercheck@0 add 'x' --due 5d" } })).toBe(true);
+    expect(recordsFollowup({ type: "tool_use", name: "Bash", input: { command: "node ~/aftercheck/dist/cli.js add x" } })).toBe(true);
+    expect(recordsFollowup({ type: "tool_use", name: "Write", input: { file_path: "/repo/.aftercheck/2026-12-06-x.yml" } })).toBe(true);
+    expect(recordsFollowup({ type: "tool_use", name: "Bash", input: { command: "npx aftercheck list" } })).toBe(false);
+    expect(recordsFollowup({ type: "tool_use", name: "Write", input: { file_path: "/repo/.aftercheck/README.md" } })).toBe(false);
+    expect(recordsFollowup({ type: "text", text: "aftercheck add" })).toBe(false);
+  });
+});
+
+async function setUp(withFolder = true): Promise<string> {
+  return tempRepo(withFolder ? { ".aftercheck/README.md": "# Follow-ups\n" } : {});
+}
+
+describe("stopGuard", () => {
+  it("asks Claude to record a deferred check, quoting it", async () => {
+    const repo = await setUp();
+    const decision = stopGuard({ transcript_path: FIXTURE, cwd: repo }, {}, { cwd: "/", now: NOW });
+    expect(decision).toMatchObject({ block: true, sentence: "Keep an eye on the error rate over the next few days." });
+    if (!decision.block) throw new Error("expected a block");
+    expect(decision.reason).toContain('You told the user to check something later: "Keep an eye on the error rate over the next few days."');
+    expect(decision.reason).toContain("add_followup");
+    const output = JSON.parse(hookOutput(decision));
+    expect(output).toMatchObject({ decision: "block" });
+    expect(output.reason).toBe(decision.reason);
+  });
+
+  it("prefers last_assistant_message over the transcript", async () => {
+    const repo = await setUp();
+    const decision = stopGuard({ last_assistant_message: "All done, nothing to watch.", transcript_path: FIXTURE, cwd: repo }, {}, { cwd: "/", now: NOW });
+    expect(decision).toEqual({ block: false, why: "no deferred check in the last message" });
+  });
+
+  it("lets Claude stop when it is already continuing after a stop hook", async () => {
+    const repo = await setUp();
+    expect(stopGuard({ stop_hook_active: true, last_assistant_message: "Check it in 5 days.", cwd: repo }, {}, { cwd: "/", now: NOW }).block).toBe(false);
+  });
+
+  it("only works in repos that use aftercheck, and can be turned off", async () => {
+    const plain = await setUp(false);
+    expect(stopGuard({ last_assistant_message: "Check it in 5 days.", cwd: plain }, {}, { cwd: "/", now: NOW })).toEqual({
+      block: false,
+      why: "this project has no .aftercheck/ folder",
+    });
+    const repo = await setUp();
+    expect(stopGuard({ last_assistant_message: "Check it in 5 days.", cwd: repo }, { AFTERCHECK_GUARD: "off" }, { cwd: "/", now: NOW }).block).toBe(false);
+  });
+
+  it("finds .aftercheck/ from a subfolder and from CLAUDE_PROJECT_DIR", async () => {
+    const repo = await setUp();
+    await mkdir(path.join(repo, "apps/mobile"), { recursive: true });
+    expect(findFollowupDir(path.join(repo, "apps/mobile"))).toBe(path.join(repo, ".aftercheck"));
+    const decision = stopGuard({ last_assistant_message: "Check it in 5 days." }, { CLAUDE_PROJECT_DIR: repo }, { cwd: "/", now: NOW });
+    expect(decision.block).toBe(true);
+  });
+
+  it("stays quiet when a follow-up was recorded in this turn", async () => {
+    const repo = await setUp();
+    const transcript = path.join(repo, "t.jsonl");
+    const recorded = (await readFile(FIXTURE, "utf8")).replace('"name": "Edit"', '"name": "mcp__aftercheck__add_followup"');
+    expect(recorded).toContain("mcp__aftercheck__add_followup");
+    await writeFile(transcript, recorded);
+    expect(stopGuard({ transcript_path: transcript, cwd: repo }, {}, { cwd: "/", now: NOW })).toEqual({
+      block: false,
+      why: "a follow-up was recorded in this turn",
+    });
+  });
+
+  it("without a transcript, accepts a follow-up file written in the last 15 minutes", async () => {
+    const repo = await setUp();
+    const file = path.join(repo, ".aftercheck/2026-12-06-x.yml");
+    await writeFile(file, "title: x\n");
+    await utimes(file, NOW, new Date(NOW.getTime() - 60_000));
+    expect(stopGuard({ last_assistant_message: "Check it in 5 days.", cwd: repo }, {}, { cwd: "/", now: NOW }).block).toBe(false);
+    await utimes(file, NOW, new Date(NOW.getTime() - 3_600_000));
+    expect(stopGuard({ last_assistant_message: "Check it in 5 days.", cwd: repo }, {}, { cwd: "/", now: NOW }).block).toBe(true);
+  });
+
+  it("survives junk input", () => {
+    expect(parseInput("not json")).toEqual({});
+    expect(parseInput("[1,2]")).toEqual({});
+    expect(parseInput('{"stop_hook_active":"yes","cwd":3}')).toEqual({
+      stop_hook_active: false,
+      last_assistant_message: undefined,
+      transcript_path: undefined,
+      cwd: undefined,
+    });
+    expect(stopGuard({ transcript_path: "/nope/missing.jsonl", last_assistant_message: "ok" }, {}, { cwd: "/", now: NOW }).block).toBe(false);
+  });
+});

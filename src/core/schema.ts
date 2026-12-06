@@ -58,6 +58,28 @@ export type Followup = z.output<typeof followupSchema>;
 export type FollowupInput = z.input<typeof followupSchema>;
 export type Change = z.output<typeof changeSchema>;
 
+/**
+ * Optional fields left as null (an agent's `"pr": null`, YAML's `pr: ~`) mean "not set".
+ * Removes null-valued keys from objects, recursively; arrays keep their items.
+ */
+export function withoutNulls(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutNulls);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, item]) => item !== null)
+      .map(([key, item]) => [key, withoutNulls(item)]),
+  );
+}
+
+function unionMessage(issue: z.core.$ZodIssueInvalidUnion): string {
+  const expected = new Set<string>();
+  for (const branch of issue.errors) {
+    for (const sub of branch) if (sub.code === "invalid_type") expected.add(sub.expected);
+  }
+  return expected.size > 0 ? `Expected ${[...expected].join(" or ")}` : issue.message;
+}
+
 /** Turns zod issues into `path: message` lines that point at the YAML. */
 export function formatIssues(error: z.ZodError): string[] {
   return error.issues.map((issue) => {
@@ -67,6 +89,7 @@ export function formatIssues(error: z.ZodError): string[] {
     let message = issue.message;
     if (issue.code === "unrecognized_keys") message = `Unknown field(s): ${issue.keys.join(", ")}`;
     if (issue.code === "invalid_type" && issue.message.endsWith("received undefined")) message = "Required";
+    if (issue.code === "invalid_union") message = unionMessage(issue);
     return path ? `${path}: ${message}` : message;
   });
 }

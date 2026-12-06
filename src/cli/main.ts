@@ -29,7 +29,7 @@ Usage: aftercheck <command> [options]
   validate                                   check every file against the schema
   sources                                    check sources and notifiers, with examples
   init [--hook] [--workflow] [--snippet F]   set up the folder, agent hook, Action, AGENTS.md
-  hook session-start                         for an agent's SessionStart hook
+  hook session-start | stop                  agent hooks: due follow-ups at start; the follow-up guard at stop
   mcp                                        start the MCP server (stdio)
 
 Options for every command: --json, --dir <path to .aftercheck>, --help

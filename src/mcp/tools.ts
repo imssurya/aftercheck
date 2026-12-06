@@ -3,7 +3,7 @@ import { addFollowup, closeFollowup, dueFollowups, getFollowup, InvalidFollowupE
 import { localDate, whenText } from "../core/dates.js";
 import { renderText } from "../core/report.js";
 import { runFollowup } from "../core/runner.js";
-import { changeSchema } from "../core/schema.js";
+import { changeSchema, formatIssues, withoutNulls } from "../core/schema.js";
 import { FollowupNotFoundError, loadFollowups, resolveStore } from "../core/store.js";
 import type { Store } from "../core/store.js";
 import type { LoadedFollowup } from "../core/types.js";
@@ -54,10 +54,9 @@ function inputSchema(schema: z.ZodType): Record<string, unknown> {
 }
 
 function parseArgs<T extends z.ZodType>(schema: T, args: Record<string, unknown>): z.output<T> {
-  const parsed = schema.safeParse(args);
-  if (!parsed.success) {
-    throw new InvalidFollowupError(parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`));
-  }
+  // Agents often send null for "not set" (e.g. no PR yet).
+  const parsed = schema.safeParse(withoutNulls(args));
+  if (!parsed.success) throw new InvalidFollowupError(formatIssues(parsed.error));
   return parsed.data;
 }
 
@@ -96,7 +95,7 @@ export function createTools(environment: ToolEnvironment): McpTool[] {
         safely(async () => {
           const input = parseArgs(addInputSchema, args);
           // Write the checks as the agent gave them, without zod's defaults filled in.
-          const checks = Array.isArray(args.checks) ? args.checks : undefined;
+          const checks = Array.isArray(args.checks) ? args.checks.map(withoutNulls) : undefined;
           const created = await addFollowup(await store(), { ...input, checks }, today());
           return { text: `Created ${created.path} (id ${created.id}, due ${created.data.due}). Commit it with the change.` };
         }),

@@ -1,0 +1,12 @@
+{"type": "session-owner", "sessionId": "s1", "via": "cli"}
+{"type": "user", "isSidechain": false, "uuid": "u1", "timestamp": "2026-12-06T09:00:00.000Z", "message": {"role": "user", "content": "Shorten the welcome copy."}}
+{"type": "assistant", "isSidechain": false, "uuid": "a1", "timestamp": "2026-12-06T09:00:05.000Z", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": "\u2026"}, {"type": "tool_use", "id": "t1", "name": "mcp__plugin_aftercheck_aftercheck__add_followup", "input": {"title": "Welcome copy", "due": "5d", "expect": "x"}}]}}
+{"type": "user", "isSidechain": false, "uuid": "u2", "timestamp": "2026-12-06T09:00:06.000Z", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "Created"}]}}
+{"type": "assistant", "isSidechain": false, "uuid": "a2", "timestamp": "2026-12-06T09:00:07.000Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "Done, and I recorded a follow-up."}]}}
+{"type": "attachment", "isSidechain": false, "uuid": "x1", "attachment": {"type": "hook"}}
+{"type": "user", "isSidechain": false, "uuid": "u3", "timestamp": "2026-12-06T10:00:00.000Z", "message": {"role": "user", "content": [{"type": "text", "text": "Now make photos load faster."}]}}
+{"type": "assistant", "isSidechain": true, "uuid": "s-a", "timestamp": "2026-12-06T10:00:01.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t9", "name": "Bash", "input": {"command": "npx aftercheck add sidechain"}}]}}
+{"type": "assistant", "isSidechain": false, "uuid": "a3", "timestamp": "2026-12-06T10:00:02.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t2", "name": "Edit", "input": {"file_path": "/repo/src/image.ts", "old_string": "a", "new_string": "b"}}]}}
+{"type": "user", "isSidechain": false, "uuid": "u4", "timestamp": "2026-12-06T10:00:03.000Z", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t2", "content": "ok"}]}}
+{"type": "assistant", "isSidechain": false, "uuid": "a4", "timestamp": "2026-12-06T10:00:04.000Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "Photos now load from the cache. Keep an eye on the error rate over the next few days."}]}}
+{"type":"assistant","isSidechain":false,"message":{"content":[{"type":"te

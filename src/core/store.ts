@@ -3,7 +3,7 @@ import path from "node:path";
 import { Document, isMap, isScalar, parseDocument, visit } from "yaml";
 import { getNotifier } from "../notifiers/index.js";
 import { DATE_PATTERN } from "./dates.js";
-import { followupSchema, formatIssues } from "./schema.js";
+import { followupSchema, formatIssues, withoutNulls } from "./schema.js";
 import type { Followup } from "./schema.js";
 import type { LoadedFollowup } from "./types.js";
 
@@ -88,7 +88,7 @@ export function parseFollowup(text: string, file: string): { followup?: Followup
   if (doc.errors.length > 0) {
     return { problems: doc.errors.map((error) => `YAML: ${error.message.split("\n")[0] ?? error.message}`) };
   }
-  const parsed = followupSchema.safeParse(doc.toJS());
+  const parsed = followupSchema.safeParse(withoutNulls(doc.toJS()));
   if (!parsed.success) return { problems: formatIssues(parsed.error) };
   const problems = parsed.data.notify
     .filter((name) => !getNotifier(name))

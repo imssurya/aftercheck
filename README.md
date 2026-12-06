@@ -7,11 +7,14 @@ Then the session ends and nobody checks. aftercheck turns that sentence into a f
 what should happen, when to look, and how to measure it. When the day comes, your next agent session tells you, any
 agent can run the check, and a daily GitHub Action opens an issue with the numbers and pass/fail.
 
-> **Status: early (0.1.0).** The file format and commands may still change. Feedback and adapters are very welcome.
+> **Status: early (0.2.0).** The file format and commands may still change. Feedback and adapters are very welcome.
 
+- **Your agent can't forget.** The follow-up guard (a Claude Code Stop hook) notices when Claude ends a turn with
+  "keep an eye on the error rate for a few days" and nothing recorded, and has it record the follow-up first.
 - **In the repo.** One YAML file per follow-up in `.aftercheck/`, reviewed in the PR and committed with the change.
   Nothing lives in an account or a chat history.
-- **Agent-agnostic.** A CLI, an MCP server, a Claude Code plugin with a SessionStart hook, and an `AGENTS.md` snippet.
+- **Agent-agnostic.** One `npx aftercheck init` sets up Claude Code, Codex, Cursor, Gemini CLI, Antigravity, Copilot
+  and Devin: instructions, the MCP server and, for Claude Code, the hooks.
 - **Checks, not just reminders.** Sources fetch real numbers (PostHog funnels and trends, new or regressed Sentry
   issues) and compare the window after the change with the baseline before it. A checklist covers what only a person
   can check.
@@ -76,10 +79,37 @@ and `aftercheck run` (or the `run_check` MCP tool) prints:
 
 (The numbers come from the test fixtures.)
 
+## The follow-up guard
+
+Agents promise to check things later all the time. The guard makes the promise stick. It runs when Claude Code is
+about to end a turn. If Claude's last message defers a check ("watch timeout rates over the next few days", "compare
+conversion once it's live", "re-measure on Tuesday") and no follow-up was recorded in that turn, it stops the turn
+once and asks Claude to record one. Claude then calls `add_followup` and tells you what it recorded, or says in one
+line why none is needed.
+
+From a real run (Claude Code, Haiku, a repo with no instructions about aftercheck):
+
+```
+Claude:  …Over the next few days, watch timeout rates and request latency for slow-network users…
+guard:   You told the user to check something later: "Over the next few days, watch timeout rates…"
+         Record it as an aftercheck follow-up now, so it comes back when it's due…
+Claude:  [add_followup] I recorded a follow-up, due 2026-12-11. It's in
+         .aftercheck/2026-12-06-raise-retries-3-to-5.yml; commit it with the api.js change.
+```
+
+- It only acts in repos that have a `.aftercheck/` folder, and lets Claude stop the second time, so it can't loop.
+- It reads Claude's last message and the current turn of the transcript; nothing leaves your machine. It takes about
+  40 ms.
+- `AFTERCHECK_GUARD=off` turns it off. `aftercheck hook stop --verbose` explains a decision.
+- The phrases it looks for are a list in [`src/guard/stop-guard.ts`](src/guard/stop-guard.ts) with a test table;
+  missed phrasings are easy first contributions.
+
+The plugin and `npx aftercheck init` both install it.
+
 ## Quick start
 
 ```sh
-npx aftercheck init --hook --snippet AGENTS.md   # .aftercheck/, the SessionStart hook, agent instructions
+npx aftercheck init        # detects your agents; --dry-run shows what it would change
 npx aftercheck add "Shorter welcome copy keeps sign-ups" \
   --due 5d --expect "Welcome → account created stays at 18% or better" --pr 214 --shipped 2026-12-06 \
   --check '{source: posthog, funnel: [welcome_viewed, account_created], window: 5d, pass: "after >= baseline - 0.01"}' \
@@ -153,32 +183,38 @@ for GA4, Play vitals, Cloudflare, Datadog, Stripe, npm downloads, Slack, Discord
 
 ## Agents
 
-**Claude Code plugin** ([`claude-plugin/`](claude-plugin)): a SessionStart hook that lists due follow-ups (a one-line
-`systemMessage` for the person; the details and what to do as context for Claude), the MCP server, and a skill:
+**`npx aftercheck init`** looks at the repo and sets up each agent it finds. Everything it writes is committed, so the
+whole team gets it, and re-running it changes nothing (or refreshes the guard script):
+
+| Agent | Found by | Instructions | MCP server | Hooks |
+|---|---|---|---|---|
+| Claude Code | `.claude/`, `CLAUDE.md` | `CLAUDE.md` | `.mcp.json` | due follow-ups at session start; the follow-up guard (`.claude/hooks/aftercheck-guard.mjs`) |
+| Codex | `.codex/` | `AGENTS.md` | `.codex/config.toml` (trusted projects) | |
+| Cursor (Grok Build) | `.cursor/`, `.cursorrules` | `AGENTS.md` | `.cursor/mcp.json` | |
+| Gemini CLI | `.gemini/`, `GEMINI.md` | `GEMINI.md` | `.gemini/settings.json` | |
+| Antigravity CLI | `.agents/` | `AGENTS.md` | `.agents/mcp_config.json` | |
+| GitHub Copilot | `.github/copilot-instructions.md`, `.github/instructions/` | `AGENTS.md` | `.mcp.json` | |
+| Devin Desktop (Windsurf) | `.devin/`, `.windsurf/`, `.windsurfrules` | `AGENTS.md` | `.devin/mcp_config.json` | |
+
+With no agent files it writes `AGENTS.md`, which most of them read. `--agents claude,cursor` picks agents yourself,
+`--no-hooks` skips the Claude Code hooks (use it if you install the plugin), `--local` puts them in
+`settings.local.json`, and the [instructions](snippets/agents.md) tell agents to record a follow-up instead of only
+saying "check this later". It also adds the daily GitHub workflow when the repo already uses Actions.
+
+**Claude Code plugin** ([`claude-plugin/`](claude-plugin)), for just you rather than the team: the same two hooks,
+the MCP server and a skill.
 
 ```
 /plugin marketplace add imssurya/aftercheck
 /plugin install aftercheck@aftercheck
 ```
 
-**Just the hook:** `aftercheck init --hook` adds this to `.claude/settings.json` (`--local` for
-`settings.local.json`):
+The SessionStart hook prints nothing when nothing is due, never fails a session, and gives a one-line
+`systemMessage` for you plus the details for Claude. `aftercheck hook session-start --format text` prints plain text
+for agents whose hooks add stdout to the context.
 
-```json
-{ "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command": "npx --yes aftercheck hook session-start", "timeout": 30 }] }] } }
-```
-
-It prints nothing when nothing is due and never fails a session. `--format text` gives plain text for agents whose
-hooks add stdout to the context.
-
-**MCP server:** `aftercheck mcp` (stdio), with `add_followup`, `list_due`, `run_check` and `close_followup`.
-
-```sh
-claude mcp add aftercheck -- npx --yes aftercheck mcp
-```
-
-**Any agent:** `aftercheck init --snippet AGENTS.md` (or `CLAUDE.md`) adds [instructions](snippets/agents.md) telling
-agents to record a follow-up instead of only saying "check this later".
+**MCP server:** `aftercheck mcp` (stdio), with `add_followup`, `list_due`, `run_check` and `close_followup`:
+`claude mcp add aftercheck -- npx --yes aftercheck@0 mcp`.
 
 ## GitHub Action
 
@@ -219,8 +255,8 @@ aftercheck done <id> [--note <text>] [--item <n>]     close a follow-up, or tick
 aftercheck snooze <id> <when>                         move the due date (3d, 1w, 2026-12-20)
 aftercheck validate                                   check every file against the schema
 aftercheck sources                                    sources and notifiers, with examples
-aftercheck init [--hook] [--workflow] [--snippet F]   set up the folder, hook, Action, AGENTS.md
-aftercheck hook session-start                         for an agent's SessionStart hook
+aftercheck init [--dry-run] [--agents a,b]           set up this repo for the agents it uses (init --help)
+aftercheck hook session-start | stop                  agent hooks: due follow-ups; the follow-up guard
 aftercheck mcp                                        the MCP server (stdio)
 ```
 

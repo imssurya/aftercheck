@@ -51,6 +51,12 @@ describe("follow-up schema", () => {
     ]);
   });
 
+  it("treats null (YAML ~) as not set", () => {
+    const result = parseFollowup("title: t\ndue: 2026-12-08\nexpect: e\nowner: ~\nchange: { pr: ~, summary: s }\n", "/x/2026-12-06-a.yml");
+    expect(result.problems).toEqual([]);
+    expect(result.followup?.change).toEqual({ summary: "s" });
+  });
+
   it("reports YAML syntax errors", () => {
     expect(parseFollowup("title: [unclosed\n", "/x/2026-12-06-a.yml").problems[0]).toMatch(/^YAML:/);
   });

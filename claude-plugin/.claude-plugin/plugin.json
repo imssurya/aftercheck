@@ -1,7 +1,7 @@
 {
   "name": "aftercheck",
-  "version": "0.1.2",
-  "description": "Agent follow-ups for shipped changes, kept in the repo (.aftercheck/*.yml). Shows due follow-ups when a session starts, and gives Claude tools to record, run and close them.",
+  "version": "0.2.0",
+  "description": "Agent follow-ups for shipped changes, kept in the repo (.aftercheck/*.yml). Shows due follow-ups when a session starts, makes sure Claude records the checks it defers (the follow-up guard), and gives Claude tools to record, run and close them.",
   "author": {
     "name": "Suryaprakash"
   },
