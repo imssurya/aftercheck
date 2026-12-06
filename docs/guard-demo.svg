@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="502" viewBox="0 0 920 502" role="img" aria-label="Replay: Claude says to watch timeout rates over the next few days; the aftercheck follow-up guard stops it, and Claude records a follow-up due 2026-12-11.">
+<style>
+text{font:13.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;opacity:0}
+.title{opacity:1;font:600 13px ui-sans-serif,-apple-system,Segoe UI,sans-serif;fill:#9ca3af}
+@keyframes r0{0%,2.60%{opacity:0}4.22%,96%{opacity:1}100%{opacity:0}}
+.r0{animation:r0 15.4s infinite}
+@keyframes r1{0%,2.60%{opacity:0}4.22%,96%{opacity:1}100%{opacity:0}}
+.r1{animation:r1 15.4s infinite}
+@keyframes r3{0%,11.69%{opacity:0}13.31%,96%{opacity:1}100%{opacity:0}}
+.r3{animation:r3 15.4s infinite}
+@keyframes r4{0%,14.94%{opacity:0}16.56%,96%{opacity:1}100%{opacity:0}}
+.r4{animation:r4 15.4s infinite}
+@keyframes r6{0%,22.73%{opacity:0}24.35%,96%{opacity:1}100%{opacity:0}}
+.r6{animation:r6 15.4s infinite}
+@keyframes r7{0%,26.62%{opacity:0}28.25%,96%{opacity:1}100%{opacity:0}}
+.r7{animation:r7 15.4s infinite}
+@keyframes r8{0%,26.62%{opacity:0}28.25%,96%{opacity:1}100%{opacity:0}}
+.r8{animation:r8 15.4s infinite}
+@keyframes r10{0%,38.31%{opacity:0}39.94%,96%{opacity:1}100%{opacity:0}}
+.r10{animation:r10 15.4s infinite}
+@keyframes r11{0%,38.31%{opacity:0}39.94%,96%{opacity:1}100%{opacity:0}}
+.r11{animation:r11 15.4s infinite}
+@keyframes r12{0%,38.31%{opacity:0}39.94%,96%{opacity:1}100%{opacity:0}}
+.r12{animation:r12 15.4s infinite}
+@keyframes r14{0%,48.70%{opacity:0}50.32%,96%{opacity:1}100%{opacity:0}}
+.r14{animation:r14 15.4s infinite}
+@keyframes r15{0%,51.95%{opacity:0}53.57%,96%{opacity:1}100%{opacity:0}}
+.r15{animation:r15 15.4s infinite}
+@keyframes r17{0%,61.04%{opacity:0}62.66%,96%{opacity:1}100%{opacity:0}}
+.r17{animation:r17 15.4s infinite}
+@keyframes r18{0%,61.04%{opacity:0}62.66%,96%{opacity:1}100%{opacity:0}}
+.r18{animation:r18 15.4s infinite}
+@keyframes r19{0%,61.04%{opacity:0}62.66%,96%{opacity:1}100%{opacity:0}}
+.r19{animation:r19 15.4s infinite}
+@media (prefers-reduced-motion: reduce){text{animation:none!important;opacity:1}}
+</style>
+<rect width="100%" height="100%" rx="10" fill="#0d1117"/>
+<circle cx="22" cy="20" r="6" fill="#ff5f57"/><circle cx="42" cy="20" r="6" fill="#febc2e"/><circle cx="62" cy="20" r="6" fill="#28c840"/>
+<text class="title" x="84" y="24">claude · the aftercheck follow-up guard (replay of a real run, Haiku)</text>
+<text class="r0" x="24" y="58" fill="#7dd3fc" xml:space="preserve">&gt; In api.js, raise RETRIES from 3 to 5 because users on slow networks see timeouts. When you are</text>
+<text class="r1" x="24" y="79" fill="#7dd3fc" xml:space="preserve">  done, tell me what I should keep an eye on over the next few days.</text>
+<text class="r3" x="24" y="121" fill="#86efac" xml:space="preserve">● Update(api.js)</text>
+<text class="r4" x="24" y="142" fill="#9ca3af" xml:space="preserve">  ⎿  export const RETRIES = 3;  →  export const RETRIES = 5;</text>
+<text class="r6" x="24" y="184" fill="#e5e7eb" xml:space="preserve">● I changed RETRIES from 3 to 5 in api.js (line 1). I didn't commit it.</text>
+<text class="r7" x="24" y="205" fill="#e5e7eb" xml:space="preserve">  Over the next few days, watch timeout rates and request latency for slow-network users, since each</text>
+<text class="r8" x="24" y="226" fill="#e5e7eb" xml:space="preserve">  failed call can now take up to five attempts. …</text>
+<text class="r10" x="24" y="268" fill="#fbbf24" xml:space="preserve">  ⎿  Stop hook (aftercheck): You told the user to check something later: "Over the next few days,</text>
+<text class="r11" x="24" y="289" fill="#fbbf24" xml:space="preserve">     watch timeout rates and request latency…" Record it as an aftercheck follow-up now, so it comes</text>
+<text class="r12" x="24" y="310" fill="#fbbf24" xml:space="preserve">     back when it's due.</text>
+<text class="r14" x="24" y="352" fill="#86efac" xml:space="preserve">● aftercheck - add_followup (MCP)</text>
+<text class="r15" x="24" y="373" fill="#9ca3af" xml:space="preserve">  ⎿  title: "Check timeout rate and latency after raising RETRIES from 3 to 5 in api.js", due: 5d</text>
+<text class="r17" x="24" y="415" fill="#e5e7eb" xml:space="preserve">● I recorded an aftercheck follow-up, due 2026-12-11. It's in</text>
+<text class="r18" x="24" y="436" fill="#e5e7eb" xml:space="preserve">  .aftercheck/2026-12-06-raise-retries-3-to-5.yml, and it still needs to be committed with the</text>
+<text class="r19" x="24" y="457" fill="#e5e7eb" xml:space="preserve">  api.js change.</text>
+</svg>

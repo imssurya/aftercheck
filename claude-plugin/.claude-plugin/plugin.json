@@ -1,7 +1,8 @@
 {
   "name": "aftercheck",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Agent follow-ups for shipped changes, kept in the repo (.aftercheck/*.yml). Shows due follow-ups when a session starts, makes sure Claude records the checks it defers (the follow-up guard), and gives Claude tools to record, run and close them.",
+  "icon": "assets/icon.png",
   "author": {
     "name": "Suryaprakash"
   },
@@ -15,5 +16,15 @@
     "reminders"
   ],
   "homepage": "https://github.com/imssurya/aftercheck#readme",
-  "repository": "https://github.com/imssurya/aftercheck"
+  "repository": "https://github.com/imssurya/aftercheck",
+  "network": {
+    "hosts": [
+      "registry.npmjs.org",
+      "api.github.com",
+      "us.posthog.com",
+      "eu.posthog.com",
+      "sentry.io",
+      "*.sentry.io"
+    ]
+  }
 }

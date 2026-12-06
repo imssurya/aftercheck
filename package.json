@@ -1,6 +1,6 @@
 {
   "name": "aftercheck",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Agent follow-ups for shipped changes: record \"check this metric in 5 days\" in the repo, get reminded when it's due, and let any agent run the check.",
   "keywords": [
     "agent-followup",
@@ -23,6 +23,7 @@
     "url": "git+https://github.com/imssurya/aftercheck.git"
   },
   "license": "MIT",
+  "mcpName": "io.github.imssurya/aftercheck",
   "author": "Suryaprakash",
   "type": "module",
   "bin": {

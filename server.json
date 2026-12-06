@@ -1,0 +1,60 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.imssurya/aftercheck",
+  "title": "aftercheck",
+  "description": "Agent follow-ups for shipped changes: record a check in the repo, get reminded when due, run it.",
+  "version": "0.3.0",
+  "repository": {
+    "url": "https://github.com/imssurya/aftercheck",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/imssurya/aftercheck#readme",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "aftercheck",
+      "version": "0.3.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "GITHUB_TOKEN",
+          "description": "Optional: reads private repos for the github check",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "POSTHOG_API_KEY",
+          "description": "PostHog personal API key with query:read, for posthog checks",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "POSTHOG_PROJECT_ID",
+          "description": "PostHog project ID",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "SENTRY_AUTH_TOKEN",
+          "description": "Sentry token with event:read, for sentry checks",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "SENTRY_ORG",
+          "description": "Sentry organisation slug",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

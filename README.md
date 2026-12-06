@@ -15,8 +15,9 @@ agent can run the check, and a daily GitHub Action opens an issue with the numbe
   Nothing lives in an account or a chat history.
 - **Agent-agnostic.** One `npx aftercheck init` sets up Claude Code, Codex, Cursor, Gemini CLI, Antigravity, Copilot
   and Devin: instructions, the MCP server and, for Claude Code, the hooks.
-- **Checks, not just reminders.** Sources fetch real numbers (PostHog funnels and trends, new or regressed Sentry
-  issues) and compare the window after the change with the baseline before it. A checklist covers what only a person
+- **Checks, not just reminders.** Sources fetch real numbers (CI failures, bug reports and reverts on GitHub with no
+  key needed; PostHog funnels and trends; new or regressed Sentry issues) and compare the window after the change with
+  the baseline before it. A checklist covers what only a person
   can check.
 - **Small adapters.** A new source or notifier is one file and one fixture test. [Contributions welcome](CONTRIBUTING.md).
 
@@ -87,15 +88,9 @@ conversion once it's live", "re-measure on Tuesday") and no follow-up was record
 once and asks Claude to record one. Claude then calls `add_followup` and tells you what it recorded, or says in one
 line why none is needed.
 
-From a real run (Claude Code, Haiku, a repo with no instructions about aftercheck):
+A replay of a real run (Claude Code with the aftercheck plugin, Haiku, a repo with no instructions about aftercheck):
 
-```
-Claude:  …Over the next few days, watch timeout rates and request latency for slow-network users…
-guard:   You told the user to check something later: "Over the next few days, watch timeout rates…"
-         Record it as an aftercheck follow-up now, so it comes back when it's due…
-Claude:  [add_followup] I recorded a follow-up, due 2026-12-11. It's in
-         .aftercheck/2026-12-06-raise-retries-3-to-5.yml; commit it with the api.js change.
-```
+![Claude says to watch timeout rates over the next few days; the follow-up guard stops it; Claude records a follow-up due 2026-12-11](https://raw.githubusercontent.com/imssurya/aftercheck/main/docs/guard-demo.svg)
 
 - It only acts in repos that have a `.aftercheck/` folder, and lets Claude stop the second time, so it can't loop.
 - It reads Claude's last message and the current turn of the transcript; nothing leaves your machine. It takes about
@@ -171,6 +166,7 @@ pending, then pass.
 |---|---|---|---|
 | `posthog` | Funnel (`funnel: [a, b, …]`) or trend (`event: x`, `math: total \| dau`) | `after`, `baseline`, `change`, `ratio`, and totals | `POSTHOG_API_KEY` (personal key, `query:read`), `POSTHOG_PROJECT_ID`, `POSTHOG_HOST` |
 | `sentry` | Issues first seen after `shipped` (and their rate vs the baseline window), and regressed ones | `new_issues`, `new_issues_per_day`, `baseline_new_issues`, `baseline_new_issues_per_day`, `regressed_issues`, `issues`, `events`, `users` | `SENTRY_AUTH_TOKEN` (`event:read`), `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_URL` |
+| `github` | CI failure rate, new bug reports and revert commits since the change, vs the baseline. **No key** for public repos; in Actions it uses `GITHUB_TOKEN` | `ci_failure_rate`, `baseline_ci_failure_rate`, `new_issues_per_day`, `baseline_new_issues_per_day`, `reverts`, … | `GITHUB_TOKEN` (optional), `GITHUB_REPOSITORY` |
 | `manual` | A checklist (`items:`) a person ticks with `aftercheck done <id> --item <n>` | `done`, `total` | |
 
 | Notifier | What it does | Variables |
@@ -225,7 +221,7 @@ A daily run of the due follow-ups that opens or updates one issue per follow-up.
 on:
   schedule: [{ cron: "17 6 * * *" }]
   workflow_dispatch:
-permissions: { contents: read, issues: write }
+permissions: { contents: read, issues: write, actions: read }
 jobs:
   aftercheck:
     runs-on: ubuntu-latest

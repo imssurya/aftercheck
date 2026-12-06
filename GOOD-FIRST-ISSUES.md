@@ -22,7 +22,7 @@ to take it. [CONTRIBUTING.md](CONTRIBUTING.md) has the step-by-step guide and th
 | [#12](https://github.com/imssurya/aftercheck/issues/12) | Source: EAS Update insights | ★★★ |
 | [#13](https://github.com/imssurya/aftercheck/issues/13) | Source: Datadog | ★★ |
 | [#14](https://github.com/imssurya/aftercheck/issues/14) | Source: Stripe | ★★ |
-| [#15](https://github.com/imssurya/aftercheck/issues/15) | Agent hooks: Codex, Gemini CLI and Antigravity | ★★ |
+| [#15](https://github.com/imssurya/aftercheck/issues/15) | Agent hooks: Codex, Gemini CLI and Antigravity | ★★★ |
 
 Every issue shares the same "done when":
 
@@ -234,7 +234,7 @@ Difficulty: ★ a good first issue, ★★ needs some API reading, ★★★ aut
 - **Variables:** `STRIPE_API_KEY` (secret; recommend a restricted read-only key in the docs).
 - **Values:** `after`, `baseline` (per day), `after_total`, `baseline_total`, `count_after`, `count_baseline`.
 
-## 15. Agent hooks: Codex, Gemini CLI and Antigravity ★★ · [#15](https://github.com/imssurya/aftercheck/issues/15)
+## 15. Agent hooks: Codex, Gemini CLI and Antigravity ★★★ · [#15](https://github.com/imssurya/aftercheck/issues/15)
 
 **Why:** `aftercheck init` already gives these agents the instructions and the MCP server (0.2.0). What only Claude
 Code has so far is the two hooks: due follow-ups at session start, and the follow-up guard at stop. Codex, Gemini CLI

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 (2026-12-06)
+
+- **`github` source, no key needed.** CI failure rate on the branch, new bug reports (`labels: [bug]` by default) and
+  revert commits after the change, against the baseline. Public repos need no token; in GitHub Actions it uses
+  `GITHUB_TOKEN` and `GITHUB_REPOSITORY`. The workflow template now grants `actions: read`.
+
 ## 0.2.0 (2026-12-06)
 
 - **The follow-up guard.** A Claude Code Stop hook: when Claude ends a turn by deferring a check ("watch the error

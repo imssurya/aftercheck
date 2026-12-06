@@ -11,6 +11,7 @@ on:
 permissions:
   contents: read
   issues: write
+  actions: read # for the github source's CI numbers
 
 jobs:
   aftercheck:

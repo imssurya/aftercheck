@@ -25,6 +25,17 @@ describe("package and integration files", () => {
     expect(read("src/cli.ts").startsWith("#!/usr/bin/env node\n")).toBe(true);
   });
 
+  it("keeps package.json, the plugin and the MCP registry entry in step", () => {
+    const pkg = json("package.json");
+    const server = json("server.json");
+    expect(server.name).toBe(pkg.mcpName);
+    expect(server.version).toBe(pkg.version);
+    expect(server.packages).toMatchObject([{ registryType: "npm", identifier: pkg.name, version: pkg.version, packageArguments: [{ type: "positional", value: "mcp" }] }]);
+    expect(String(server.description).length).toBeLessThanOrEqual(100);
+    expect(json("claude-plugin/.claude-plugin/plugin.json").version).toBe(pkg.version);
+    expect(json("claude-plugin/.claude-plugin/plugin.json").icon).toBe("assets/icon.png");
+  });
+
   it("has a valid Claude Code plugin and marketplace", () => {
     expect(json("claude-plugin/.claude-plugin/plugin.json")).toMatchObject({ name: "aftercheck" });
     const hooks = JSON.stringify(json("claude-plugin/hooks/hooks.json"));
@@ -71,7 +82,7 @@ describe("package and integration files", () => {
   it("has a daily workflow that can write issues", () => {
     const workflow = parse(read("examples/github-workflow.yml"));
     expect(workflow.on.schedule[0].cron).toMatch(/^\d+ \d+ \* \* \*$/);
-    expect(workflow.permissions).toEqual({ contents: "read", issues: "write" });
+    expect(workflow.permissions).toEqual({ contents: "read", issues: "write", actions: "read" });
     const steps = workflow.jobs.aftercheck.steps;
     expect(steps.at(-1).run).toBe("npx --yes aftercheck@0 report --notify");
     expect(steps.at(-1).env.GITHUB_TOKEN).toBe("${{ secrets.GITHUB_TOKEN }}");
