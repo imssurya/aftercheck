@@ -55,6 +55,18 @@ describe("package and integration files", () => {
     expect(read("claude-plugin/skills/aftercheck/SKILL.md")).toMatch(/^---\nname: aftercheck\ndescription: /);
   });
 
+  it("keeps the directory plugin content-only, as unverified accounts need", () => {
+    // The Claude plugin directory accepts hooks, MCP servers and scripts only from Verified organizations.
+    const files = readdirSync(new URL("../directory-plugin/", import.meta.url), { recursive: true }).map(String);
+    const allowed = /\.(md|json|png)$/;
+    expect(files.filter((file) => !allowed.test(file) && !/^(\.claude-plugin|skills|commands|skills\/aftercheck)$/.test(file))).toEqual([]);
+    expect(files).not.toContain(".mcp.json");
+    expect(files.some((file) => file.startsWith("hooks"))).toBe(false);
+    const manifest = json("directory-plugin/.claude-plugin/plugin.json");
+    expect(manifest).toMatchObject({ name: "aftercheck-follow-ups", version: json("package.json").version, icon: ".claude-plugin/icon.png" });
+    expect(Object.keys(manifest)).not.toContain("network");
+  });
+
   it("ships a self-contained guard script in the plugin (rebuilt by npm run build)", () => {
     const script = new URL("../claude-plugin/scripts/stop-guard.mjs", import.meta.url).pathname;
     const imports = readFileSync(script, "utf8").match(/^import .+ from "([^"]+)";$/gm) ?? [];

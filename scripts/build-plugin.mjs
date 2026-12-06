@@ -50,8 +50,10 @@ if (hasFollowups(process.env.CLAUDE_PROJECT_DIR || process.cwd())) {
 `,
 );
 
-const plugin = JSON.parse(await read("claude-plugin/.claude-plugin/plugin.json"));
-await writeJson("claude-plugin/.claude-plugin/plugin.json", { ...plugin, version });
+for (const manifest of ["claude-plugin/.claude-plugin/plugin.json", "directory-plugin/.claude-plugin/plugin.json"]) {
+  const plugin = JSON.parse(await read(manifest));
+  await writeJson(manifest, { ...plugin, version });
+}
 
 const mcp = JSON.parse(await read("claude-plugin/.mcp.json"));
 mcp.mcpServers.aftercheck.args = ["--yes", pinned, "mcp"];

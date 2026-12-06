@@ -1,0 +1,24 @@
+{
+  "name": "aftercheck-follow-ups",
+  "displayName": "aftercheck follow-ups",
+  "version": "0.3.1",
+  "description": "Agent follow-ups for shipped changes, kept in the repo and actually checked. Claude records \"check this in a few days\" as a file next to the change, and runs the checks when it's due.",
+  "author": {
+    "name": "Suryaprakash"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/imssurya/aftercheck#readme",
+  "repository": "https://github.com/imssurya/aftercheck",
+  "documentationUrl": "https://github.com/imssurya/aftercheck#readme",
+  "supportUrl": "https://github.com/imssurya/aftercheck/issues",
+  "privacyPolicyUrl": "https://github.com/imssurya/aftercheck/blob/main/directory-plugin/README.md#privacy",
+  "icon": ".claude-plugin/icon.png",
+  "keywords": [
+    "follow-up",
+    "post-release",
+    "monitoring",
+    "posthog",
+    "sentry",
+    "github"
+  ]
+}
