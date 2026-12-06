@@ -1,8 +1,28 @@
-# Good first issues (drafts)
+# Good first issues
 
-Drafts of issues to open once the repo is public: one per source, notifier or agent integration. **Not posted
-yet.** Each is sized for one PR by someone new to the code. [CONTRIBUTING.md](CONTRIBUTING.md) has the step-by-step
-guide and the templates (`src/sources/template.ts`, `src/notifiers/template.ts`) that each one starts from.
+These are open on GitHub: [good first issues](https://github.com/imssurya/aftercheck/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+and [everything that needs help](https://github.com/imssurya/aftercheck/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
+Each is one source, notifier or agent integration, sized for one PR by someone new to the code. Comment on the issue
+to take it. [CONTRIBUTING.md](CONTRIBUTING.md) has the step-by-step guide and the templates
+(`src/sources/template.ts`, `src/notifiers/template.ts`) that each one starts from.
+
+| # | Issue | Difficulty |
+|---|---|---|
+| [#1](https://github.com/imssurya/aftercheck/issues/1) | Source: npm downloads | ★ |
+| [#2](https://github.com/imssurya/aftercheck/issues/2) | Notifier: Slack | ★ |
+| [#3](https://github.com/imssurya/aftercheck/issues/3) | Notifier: Discord | ★ |
+| [#4](https://github.com/imssurya/aftercheck/issues/4) | Notifier: ntfy | ★ |
+| [#5](https://github.com/imssurya/aftercheck/issues/5) | Notifier: Telegram | ★★ |
+| [#6](https://github.com/imssurya/aftercheck/issues/6) | Notifier: email | ★★ |
+| [#7](https://github.com/imssurya/aftercheck/issues/7) | Source: Google Analytics 4 / Firebase Analytics | ★★★ |
+| [#8](https://github.com/imssurya/aftercheck/issues/8) | Source: Google Play vitals | ★★★ |
+| [#9](https://github.com/imssurya/aftercheck/issues/9) | Source: Firebase Crashlytics | ★★★ |
+| [#10](https://github.com/imssurya/aftercheck/issues/10) | Source: Supabase / Postgres SQL | ★★ |
+| [#11](https://github.com/imssurya/aftercheck/issues/11) | Source: Cloudflare analytics | ★★ |
+| [#12](https://github.com/imssurya/aftercheck/issues/12) | Source: EAS Update insights | ★★★ |
+| [#13](https://github.com/imssurya/aftercheck/issues/13) | Source: Datadog | ★★ |
+| [#14](https://github.com/imssurya/aftercheck/issues/14) | Source: Stripe | ★★ |
+| [#15](https://github.com/imssurya/aftercheck/issues/15) | Agent integrations: Cursor, Codex and Gemini CLI | ★ |
 
 Every issue shares the same "done when":
 
@@ -17,7 +37,7 @@ Difficulty: ★ a good first issue, ★★ needs some API reading, ★★★ aut
 
 ---
 
-## 1. Source: npm downloads ★
+## 1. Source: npm downloads ★ · [#1](https://github.com/imssurya/aftercheck/issues/1)
 
 **Why:** "Did the new README / release bump downloads?" is the simplest metric there is, with no API key.
 
@@ -37,7 +57,7 @@ Difficulty: ★ a good first issue, ★★ needs some API reading, ★★★ aut
 - **Watch out:** the API counts whole UTC days, and today is incomplete; say so in the summary when the window
   ends today.
 
-## 2. Notifier: Slack ★
+## 2. Notifier: Slack ★ · [#2](https://github.com/imssurya/aftercheck/issues/2)
 
 **Why:** most teams live in Slack; a due follow-up should show up where they talk.
 
@@ -47,13 +67,13 @@ Difficulty: ★ a good first issue, ★★ needs some API reading, ★★★ aut
   `aftercheck done` command. Keep it under ~3,000 characters.
 - **Note:** webhooks can't edit earlier messages, so post on each run (`action: "sent"`).
 
-## 3. Notifier: Discord ★
+## 3. Notifier: Discord ★ · [#3](https://github.com/imssurya/aftercheck/issues/3)
 
 - **API:** `POST <DISCORD_WEBHOOK_URL>` with `{ "content": "…" }` (2,000 characters at most) or an `embeds` array.
 - **Variables:** `DISCORD_WEBHOOK_URL` (secret).
 - **Note:** truncate long reports and end with the `aftercheck run <id>` hint rather than the details.
 
-## 4. Notifier: ntfy ★
+## 4. Notifier: ntfy ★ · [#4](https://github.com/imssurya/aftercheck/issues/4)
 
 **Why:** a push notification on your phone with no account needed.
 
@@ -63,7 +83,7 @@ Difficulty: ★ a good first issue, ★★ needs some API reading, ★★★ aut
   `https://ntfy.sh`), optional `NTFY_TOKEN` (secret, sent as `Authorization: Bearer`).
 - **Nice touch:** map the status to `priority` (fail → 4, error → 3, pending → 3, pass → 2) and a tag emoji.
 
-## 5. Notifier: Telegram ★★
+## 5. Notifier: Telegram ★★ · [#5](https://github.com/imssurya/aftercheck/issues/5)
 
 - **API:** `POST https://api.telegram.org/bot<TOKEN>/sendMessage` with `{ "chat_id": …, "text": "…", "parse_mode":
   "HTML" }`.
@@ -72,7 +92,7 @@ Difficulty: ★ a good first issue, ★★ needs some API reading, ★★★ aut
   `secret: true` makes redaction cover it; add a test that a 401 error doesn't contain the token. Escape `<`, `>`
   and `&` for HTML mode.
 
-## 6. Notifier: email ★★
+## 6. Notifier: email ★★ · [#6](https://github.com/imssurya/aftercheck/issues/6)
 
 **Why:** owners who aren't on GitHub or chat still read email.
 
@@ -82,7 +102,7 @@ Difficulty: ★ a good first issue, ★★ needs some API reading, ★★★ aut
 - **Variables:** `RESEND_API_KEY` (secret), `AFTERCHECK_EMAIL_FROM`, `AFTERCHECK_EMAIL_TO` (comma-separated).
 - **Subject:** `aftercheck: <title> (<status>)`. The body can be `renderMarkdown(report)` as plain text.
 
-## 7. Source: Google Analytics 4 / Firebase Analytics ★★★
+## 7. Source: Google Analytics 4 / Firebase Analytics ★★★ · [#7](https://github.com/imssurya/aftercheck/issues/7)
 
 **Why:** many mobile apps (Firebase) and websites report to GA4; "did this change move event X?" is the core question.
 
@@ -102,7 +122,7 @@ Difficulty: ★ a good first issue, ★★ needs some API reading, ★★★ aut
   `analytics.readonly` scope. Put the JWT helper in `src/core/google-auth.ts`, since issues 8 and 9 reuse it.
 - **Values:** `after`, `baseline` (per day), `after_total`, `baseline_total`, `change`, `ratio`.
 
-## 8. Source: Google Play vitals ★★★
+## 8. Source: Google Play vitals ★★★ · [#8](https://github.com/imssurya/aftercheck/issues/8)
 
 **Why:** "no crash or ANR regression after the release" is the check every Android release needs.
 
@@ -122,7 +142,7 @@ Difficulty: ★ a good first issue, ★★ needs some API reading, ★★★ aut
 - **Watch out:** vitals lag by a day or two; say "data until <date>" in the summary. App Store Connect metrics can
   be a follow-up issue (ES256 JWT with a `.p8` key).
 
-## 9. Source: Firebase Crashlytics ★★★
+## 9. Source: Firebase Crashlytics ★★★ · [#9](https://github.com/imssurya/aftercheck/issues/9)
 
 - **Why:** crash-free users per release is the number mobile teams watch after shipping.
 - **API:** Crashlytics has no public REST API for crash stats. The supported route is the **BigQuery export**:
@@ -131,7 +151,7 @@ Difficulty: ★ a good first issue, ★★ needs some API reading, ★★★ aut
 - **Values:** `crashes`, `users_affected`, `after`, `baseline` (crashes per day).
 - **Note:** requires the export to be switched on in Firebase. The README row should say so.
 
-## 10. Source: Supabase / Postgres SQL ★★
+## 10. Source: Supabase / Postgres SQL ★★ · [#10](https://github.com/imssurya/aftercheck/issues/10)
 
 **Why:** many apps' real outcomes (orders, sign-ups, sellers) live in their own database.
 
@@ -151,7 +171,7 @@ Difficulty: ★ a good first issue, ★★ needs some API reading, ★★★ aut
   rollback`) or reject anything but a single `select`, and say so in the docs. Discuss the approach in the issue
   before coding.
 
-## 11. Source: Cloudflare analytics ★★
+## 11. Source: Cloudflare analytics ★★ · [#11](https://github.com/imssurya/aftercheck/issues/11)
 
 **Why:** Worker errors and request counts after a deploy, or a cost line like Images transformations.
 
@@ -172,7 +192,7 @@ Difficulty: ★ a good first issue, ★★ needs some API reading, ★★★ aut
 - **Values:** `requests_after`, `requests_baseline`, `errors_after`, `errors_baseline`, `error_rate_after`,
   `error_rate_baseline`.
 
-## 12. Source: EAS Update insights ★★★
+## 12. Source: EAS Update insights ★★★ · [#12](https://github.com/imssurya/aftercheck/issues/12)
 
 **Why:** for Expo apps, an over-the-air update is the change; its launches, crashes and adoption are the check.
 
@@ -183,7 +203,7 @@ Difficulty: ★ a good first issue, ★★ needs some API reading, ★★★ aut
   before coding.
 - **Values:** `launches`, `failed_launches`, `crash_rate`, `users`.
 
-## 13. Source: Datadog ★★
+## 13. Source: Datadog ★★ · [#13](https://github.com/imssurya/aftercheck/issues/13)
 
 ```yaml
 - source: datadog
@@ -197,7 +217,7 @@ Difficulty: ★ a good first issue, ★★ needs some API reading, ★★★ aut
   sum | avg | max` field).
 - **Variables:** `DD_API_KEY`, `DD_APP_KEY` (both secret), `DD_SITE` (default `datadoghq.com`).
 
-## 14. Source: Stripe ★★
+## 14. Source: Stripe ★★ · [#14](https://github.com/imssurya/aftercheck/issues/14)
 
 **Why:** "did the pricing change hold revenue?" is the follow-up founders care about most.
 
@@ -214,7 +234,7 @@ Difficulty: ★ a good first issue, ★★ needs some API reading, ★★★ aut
 - **Variables:** `STRIPE_API_KEY` (secret; recommend a restricted read-only key in the docs).
 - **Values:** `after`, `baseline` (per day), `after_total`, `baseline_total`, `count_after`, `count_baseline`.
 
-## 15. Agent integrations: Cursor, Codex and Gemini CLI ★
+## 15. Agent integrations: Cursor, Codex and Gemini CLI ★ · [#15](https://github.com/imssurya/aftercheck/issues/15)
 
 **Why:** aftercheck is agent-agnostic, but each agent reads instructions from its own place.
 

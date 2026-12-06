@@ -147,9 +147,9 @@ pending, then pass.
 |---|---|---|
 | `github-issue` | One issue per follow-up (label `aftercheck`), mentioning the owner, with the numbers. Later runs update it; a change of result adds a comment; `aftercheck done` closes it. | `GITHUB_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL` |
 
-`aftercheck sources` prints each source's fields, values and an example. More are coming: see
-[GOOD-FIRST-ISSUES.md](GOOD-FIRST-ISSUES.md) (GA4, Play vitals, Cloudflare, Datadog, Stripe, npm downloads, Slack,
-Discord, ntfy, …).
+`aftercheck sources` prints each source's fields, values and an example. More are on the way, and you
+can help: [good first issues](https://github.com/imssurya/aftercheck/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+for GA4, Play vitals, Cloudflare, Datadog, Stripe, npm downloads, Slack, Discord, ntfy and more.
 
 ## Agents
 
@@ -238,7 +238,7 @@ Every command takes `--json` and `--dir <path to .aftercheck>`. `run` and `repor
 ## Contributing
 
 Sources and notifiers are small and self-contained: one file, one fixture test, one line in a registry. Start with
-[CONTRIBUTING.md](CONTRIBUTING.md) and the drafts in [GOOD-FIRST-ISSUES.md](GOOD-FIRST-ISSUES.md).
+[CONTRIBUTING.md](CONTRIBUTING.md) and the [good first issues](GOOD-FIRST-ISSUES.md).
 
 ## License
 

@@ -2,7 +2,8 @@
 
 Thanks for helping. The most useful contributions are **sources** (where numbers come from) and **notifiers** (who
 hears about a due follow-up). Each one is a single file plus a fixture test, and you don't need to understand the
-rest of the code to write one. [GOOD-FIRST-ISSUES.md](GOOD-FIRST-ISSUES.md) lists the ones we'd like most.
+rest of the code to write one. [GOOD-FIRST-ISSUES.md](GOOD-FIRST-ISSUES.md) lists the ones we'd like most; each is an open issue you can
+comment on to take.
 
 ## Setup
 
