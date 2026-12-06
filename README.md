@@ -7,7 +7,7 @@ Then the session ends and nobody checks. aftercheck turns that sentence into a f
 what should happen, when to look, and how to measure it. When the day comes, your next agent session tells you, any
 agent can run the check, and a daily GitHub Action opens an issue with the numbers and pass/fail.
 
-> **Status: early (0.2.0).** The file format and commands may still change. Feedback and adapters are very welcome.
+> **Status: early (0.x).** The file format and commands may still change. Feedback and adapters are very welcome.
 
 - **Your agent can't forget.** The follow-up guard (a Claude Code Stop hook) notices when Claude ends a turn with
   "keep an eye on the error rate for a few days" and nothing recorded, and has it record the follow-up first.
