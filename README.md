@@ -1,5 +1,10 @@
 # aftercheck
 
+[![npm](https://img.shields.io/npm/v/aftercheck)](https://www.npmjs.com/package/aftercheck)
+[![CI](https://github.com/imssurya/aftercheck/actions/workflows/ci.yml/badge.svg)](https://github.com/imssurya/aftercheck/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![aftercheck MCP server](https://glama.ai/mcp/servers/imssurya/aftercheck/badges/score.svg)](https://glama.ai/mcp/servers/imssurya/aftercheck)
+
 **Agent follow-ups for shipped changes, kept in the repo and actually checked.**
 
 An agent ships a change and says "check the sign-up rate in five days" or "watch Sentry for new crashes this week".
