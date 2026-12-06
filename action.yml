@@ -1,0 +1,28 @@
+name: aftercheck
+description: Run the follow-ups that are due and open or update one GitHub issue per follow-up, with the numbers and pass/fail.
+branding:
+  icon: check-circle
+  color: green
+
+inputs:
+  version:
+    description: The aftercheck version to run (an npm version or range).
+    default: "0"
+  github-token:
+    description: Token that can write issues.
+    default: ${{ github.token }}
+  args:
+    description: Extra arguments for `aftercheck report`, e.g. a follow-up id or `--dir path/to/.aftercheck`.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Run due follow-ups
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        AFTERCHECK_VERSION: ${{ inputs.version }}
+        AFTERCHECK_ARGS: ${{ inputs.args }}
+      # Source keys (SENTRY_AUTH_TOKEN, POSTHOG_API_KEY, …) come from the calling step's env.
+      run: npx --yes "aftercheck@${AFTERCHECK_VERSION}" report --notify ${AFTERCHECK_ARGS}

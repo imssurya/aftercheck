@@ -1,0 +1,21 @@
+title: Shorter welcome copy doesn't hurt sign-ups
+due: 2026-12-11
+owner: "@octocat"
+expect: Welcome → account created stays at 18% or better (it was 18.4% the week before)
+change: { pr: 214, summary: Shorter welcome screen copy, release: 1.4.0, shipped: 2026-12-06 }
+checks:
+  - source: posthog
+    funnel: [welcome_viewed, account_created]
+    window: 5d
+    baseline: 7d
+    pass: after >= baseline - 0.01
+  - source: sentry
+    project: mobile-app
+    release: 1.4.0
+  - source: manual
+    items:
+      - Open the app on a small Android phone and read the new copy
+      - { text: Check the Tamil translation fits, done: true }
+notify: [github-issue]
+status: open
+created: 2026-12-06

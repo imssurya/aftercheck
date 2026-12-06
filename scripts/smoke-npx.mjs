@@ -1,0 +1,83 @@
+// Packs the package and runs it through `npx` in a fresh git repo, the way
+// users will: add, due, hook session-start, and an MCP handshake.
+// Needs the npm registry for yaml and zod. Run: npm run build && npm run smoke
+import { execFileSync, spawn } from "node:child_process";
+import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const root = new URL("..", import.meta.url).pathname;
+const work = mkdtempSync(path.join(tmpdir(), "aftercheck-smoke-"));
+const repo = path.join(work, "repo");
+mkdirSync(path.join(repo, ".git"), { recursive: true });
+
+function step(name, fn) {
+  process.stdout.write(`- ${name} … `);
+  const result = fn();
+  process.stdout.write("ok\n");
+  return result;
+}
+
+try {
+  const tarball = step("npm pack", () => {
+    const out = execFileSync("npm", ["pack", "--json", "--pack-destination", work], { cwd: root, encoding: "utf8" });
+    const [info] = JSON.parse(out);
+    const files = info.files.map((file) => file.path);
+    for (const needed of ["dist/cli.js", "schema/followup.schema.json", "snippets/agents.md", "examples/github-workflow.yml"]) {
+      if (!files.includes(needed)) throw new Error(`${needed} is missing from the package`);
+    }
+    if (files.some((file) => file.startsWith("tests/") || file.startsWith("src/"))) throw new Error("tests or src leaked into the package");
+    return path.join(work, info.filename);
+  });
+  const npx = (args, input) =>
+    execFileSync("npx", ["--yes", `--package=${tarball}`, "aftercheck", ...args], {
+      cwd: repo,
+      encoding: "utf8",
+      input,
+      env: { ...process.env, AFTERCHECK_NOW: "2026-12-06T09:00:00Z" },
+    });
+
+  step("npx aftercheck --version", () => {
+    if (!/^\d+\.\d+\.\d+/.test(npx(["--version"]))) throw new Error("no version");
+  });
+  step("npx aftercheck add", () => {
+    npx(["add", "Smoke test", "--due", "today", "--expect", "It works", "--item", "Look at it"]);
+  });
+  step("npx aftercheck due", () => {
+    const out = npx(["due"]);
+    if (!out.includes("1 follow-up is due")) throw new Error(out);
+  });
+  step("npx aftercheck hook session-start", () => {
+    const out = JSON.parse(npx(["hook", "session-start"]));
+    if (!out.systemMessage.includes("Smoke test")) throw new Error(JSON.stringify(out));
+  });
+  step("npx aftercheck validate", () => {
+    npx(["validate"]);
+  });
+  await new Promise((resolve, reject) => {
+    process.stdout.write("- npx aftercheck mcp (initialize + tools/list) … ");
+    const child = spawn("npx", ["--yes", `--package=${tarball}`, "aftercheck", "mcp"], { cwd: repo });
+    let output = "";
+    child.stdout.on("data", (chunk) => {
+      output += chunk;
+      const lines = output.trim().split("\n");
+      if (lines.length >= 2) {
+        const list = JSON.parse(lines[1]);
+        const names = list.result.tools.map((tool) => tool.name).join(",");
+        child.kill();
+        if (names !== "add_followup,list_due,run_check,close_followup") reject(new Error(names));
+        else {
+          process.stdout.write("ok\n");
+          resolve();
+        }
+      }
+    });
+    child.on("error", reject);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })}\n`);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })}\n`);
+  });
+  console.log("Smoke test passed.");
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}

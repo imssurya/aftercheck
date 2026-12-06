@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://unpkg.com/aftercheck@0/schema/followup.schema.json
+# aftercheck follow-up. Run its checks: npx aftercheck run 2026-12-06-image-resize
+# Close it: npx aftercheck done 2026-12-06-image-resize --note "what happened"
+title: Photos still load after the image service started resizing them itself
+due: 2026-12-11
+owner: "@octocat"
+expect: "People still open items: app_opened → item_viewed conversion stays within 2 points of the week before; no new or regressed app issues in Sentry; the hosted resizer's bill drops"
+change:
+  summary: Resize photos in our own image service, with the hosted resizer as a fallback
+  shipped: 2026-12-04
+checks:
+  - source: posthog
+    name: Item views per app open
+    funnel: [app_opened, item_viewed]
+    conversion_window: 1d
+    window: 7d
+    baseline: 7d
+    pass: after >= baseline - 0.02
+  - source: sentry
+    environment: production
+    window: 7d
+  - source: manual
+    items:
+      - "Image service logs: most photos are resized in-house; fallbacks to the hosted resizer are rare"
+      - "Billing: the hosted resizer's charges this cycle are far below last cycle's"
+      - "On a low-end Android phone: photos on the home feed and an item page look sharp and the right way up"
+notify: [github-issue]
+status: open
+created: 2026-12-06

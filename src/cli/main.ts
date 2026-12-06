@@ -1,0 +1,97 @@
+import { InvalidFollowupError } from "../core/actions.js";
+import { errorMessage } from "../core/redact.js";
+import { FollowupNotFoundError } from "../core/store.js";
+import { createMcpServer, serveStdio } from "../mcp/protocol.js";
+import { createTools, SERVER_INSTRUCTIONS } from "../mcp/tools.js";
+import { addCommand } from "./commands/add.js";
+import { hookCommand } from "./commands/hook.js";
+import { initCommand } from "./commands/init.js";
+import { dueCommand, listCommand } from "./commands/list.js";
+import { reportCommand, runCommand } from "./commands/run.js";
+import { doneCommand, snoozeCommand } from "./commands/update.js";
+import { sourcesCommand, validateCommand } from "./commands/validate.js";
+import { packageVersion, UsageError } from "./context.js";
+import type { CliIo } from "./context.js";
+
+type Command = (args: string[], io: CliIo) => Promise<number>;
+
+export const HELP = `aftercheck: follow-ups on shipped changes, kept in the repo (.aftercheck/*.yml)
+
+Usage: aftercheck <command> [options]
+
+  add <title> --due <when> --expect <text>   record a follow-up (see add --help)
+  list [--all]                               open follow-ups, soonest first
+  due [--within <days>]                      what is due today or overdue
+  run [id…]                                  run the checks of due (or given) follow-ups
+  report [id…] [--notify]                    Markdown report; --notify opens/updates GitHub issues
+  done <id> [--note <text>] [--item <n>]     close a follow-up, or tick checklist items
+  snooze <id> <when>                         move the due date (3d, 1w, 2026-12-20)
+  validate                                   check every file against the schema
+  sources                                    check sources and notifiers, with examples
+  init [--hook] [--workflow] [--snippet F]   set up the folder, agent hook, Action, AGENTS.md
+  hook session-start                         for an agent's SessionStart hook
+  mcp                                        start the MCP server (stdio)
+
+Options for every command: --json, --dir <path to .aftercheck>, --help
+Secrets come only from environment variables (aftercheck sources lists them).`;
+
+async function mcpCommand(args: string[], io: CliIo): Promise<number> {
+  if (args.includes("--help") || args.includes("-h")) {
+    io.stdout("aftercheck mcp\n\n  Starts the MCP server on stdio. Tools: add_followup, list_due, run_check, close_followup.\n");
+    return 0;
+  }
+  const server = createMcpServer(
+    { name: "aftercheck", version: packageVersion(), instructions: SERVER_INSTRUCTIONS },
+    createTools({ cwd: io.cwd, env: io.env, fetch: io.fetch, now: () => new Date() }),
+  );
+  await serveStdio(server, process.stdin, process.stdout);
+  return 0;
+}
+
+export const COMMANDS: Readonly<Record<string, Command>> = {
+  add: addCommand,
+  list: listCommand,
+  ls: listCommand,
+  due: dueCommand,
+  run: runCommand,
+  report: reportCommand,
+  done: doneCommand,
+  close: doneCommand,
+  snooze: snoozeCommand,
+  validate: validateCommand,
+  sources: sourcesCommand,
+  init: initCommand,
+  hook: hookCommand,
+  mcp: mcpCommand,
+};
+
+export async function main(argv: readonly string[], io: CliIo): Promise<number> {
+  const [name, ...args] = argv;
+  if (!name || name === "help" || name === "--help" || name === "-h") {
+    io.stdout(`${HELP}\n`);
+    return 0;
+  }
+  if (name === "--version" || name === "-v" || name === "version") {
+    io.stdout(`${packageVersion()}\n`);
+    return 0;
+  }
+  const command = COMMANDS[name];
+  if (!command) {
+    io.stderr(`Unknown command "${name}".\n\n${HELP}\n`);
+    return 2;
+  }
+  try {
+    return await command(args, io);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      io.stderr(`${error.message}\n`);
+      return 2;
+    }
+    if (error instanceof InvalidFollowupError || error instanceof FollowupNotFoundError) {
+      io.stderr(`${error.message}\n`);
+      return 1;
+    }
+    io.stderr(`aftercheck: ${errorMessage(error)}\n`);
+    return 1;
+  }
+}

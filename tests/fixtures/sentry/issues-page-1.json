@@ -1,0 +1,140 @@
+[
+  {
+    "id": "6100000001",
+    "shortId": "MOBILE-APP-1A",
+    "title": "TypeError: Cannot read property 'uri' of undefined",
+    "culprit": "src/features/listings/ListingCard.tsx",
+    "permalink": "https://example-org.sentry.io/issues/6100000001/",
+    "logger": null,
+    "level": "error",
+    "status": "unresolved",
+    "substatus": "new",
+    "isPublic": false,
+    "platform": "javascript",
+    "isUnhandled": true,
+    "project": {
+      "id": "4507000000000001",
+      "name": "mobile-app",
+      "slug": "mobile-app",
+      "platform": "react-native"
+    },
+    "type": "error",
+    "metadata": {
+      "type": "TypeError",
+      "value": "Cannot read property 'uri' of undefined"
+    },
+    "numComments": 0,
+    "assignedTo": null,
+    "isBookmarked": false,
+    "isSubscribed": false,
+    "hasSeen": false,
+    "annotations": [],
+    "issueType": "error",
+    "issueCategory": "error",
+    "count": "14",
+    "userCount": 9,
+    "firstSeen": "2026-12-05T07:12:44.000Z",
+    "lastSeen": "2026-12-10T18:02:11.000Z",
+    "lifetime": {
+      "count": "14",
+      "userCount": 9,
+      "firstSeen": "2026-12-05T07:12:44.000Z",
+      "lastSeen": "2026-12-10T18:02:11.000Z"
+    },
+    "stats": {
+      "24h": []
+    }
+  },
+  {
+    "id": "5800000042",
+    "shortId": "MOBILE-APP-0F",
+    "title": "Error: Image decode failed",
+    "culprit": "expo-image",
+    "permalink": "https://example-org.sentry.io/issues/5800000042/",
+    "logger": null,
+    "level": "error",
+    "status": "unresolved",
+    "substatus": "regressed",
+    "isPublic": false,
+    "platform": "javascript",
+    "isUnhandled": true,
+    "project": {
+      "id": "4507000000000001",
+      "name": "mobile-app",
+      "slug": "mobile-app",
+      "platform": "react-native"
+    },
+    "type": "error",
+    "metadata": {
+      "type": "Error",
+      "value": "Image decode failed"
+    },
+    "numComments": 0,
+    "assignedTo": null,
+    "isBookmarked": false,
+    "isSubscribed": false,
+    "hasSeen": false,
+    "annotations": [],
+    "issueType": "error",
+    "issueCategory": "error",
+    "count": "3",
+    "userCount": 2,
+    "firstSeen": "2026-10-01T10:00:00.000Z",
+    "lastSeen": "2026-12-09T08:30:00.000Z",
+    "lifetime": {
+      "count": "3",
+      "userCount": 2,
+      "firstSeen": "2026-10-01T10:00:00.000Z",
+      "lastSeen": "2026-12-09T08:30:00.000Z"
+    },
+    "stats": {
+      "24h": []
+    }
+  },
+  {
+    "id": "5500000007",
+    "shortId": "MOBILE-APP-07",
+    "title": "Network request failed",
+    "culprit": "src/lib/api.ts",
+    "permalink": "https://example-org.sentry.io/issues/5500000007/",
+    "logger": null,
+    "level": "warning",
+    "status": "unresolved",
+    "substatus": "ongoing",
+    "isPublic": false,
+    "platform": "javascript",
+    "isUnhandled": true,
+    "project": {
+      "id": "4507000000000001",
+      "name": "mobile-app",
+      "slug": "mobile-app",
+      "platform": "react-native"
+    },
+    "type": "error",
+    "metadata": {
+      "type": "Network request failed",
+      "value": "Network request failed"
+    },
+    "numComments": 0,
+    "assignedTo": null,
+    "isBookmarked": false,
+    "isSubscribed": false,
+    "hasSeen": false,
+    "annotations": [],
+    "issueType": "error",
+    "issueCategory": "error",
+    "count": "120",
+    "userCount": 40,
+    "firstSeen": "2026-09-12T05:44:02.000Z",
+    "lastSeen": "2026-12-11T06:59:00.000Z",
+    "lifetime": {
+      "count": "120",
+      "userCount": 40,
+      "firstSeen": "2026-09-12T05:44:02.000Z",
+      "lastSeen": "2026-12-11T06:59:00.000Z"
+    },
+    "stats": {
+      "24h": []
+    }
+  }
+]

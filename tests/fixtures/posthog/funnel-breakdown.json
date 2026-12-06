@@ -1,0 +1,60 @@
+{
+  "results": [
+    [
+      {
+        "action_id": "app_opened",
+        "name": "app_opened",
+        "custom_name": null,
+        "order": 0,
+        "type": "events",
+        "count": 700,
+        "people": [],
+        "average_conversion_time": null,
+        "median_conversion_time": null,
+        "converted_people_url": "/api/person/funnel/?...",
+        "dropped_people_url": null
+      },
+      {
+        "action_id": "listing_viewed",
+        "name": "listing_viewed",
+        "custom_name": null,
+        "order": 1,
+        "type": "events",
+        "count": 350,
+        "people": [],
+        "average_conversion_time": null,
+        "median_conversion_time": null,
+        "converted_people_url": "/api/person/funnel/?...",
+        "dropped_people_url": null
+      }
+    ],
+    [
+      {
+        "action_id": "app_opened",
+        "name": "app_opened",
+        "custom_name": null,
+        "order": 0,
+        "type": "events",
+        "count": 500,
+        "people": [],
+        "average_conversion_time": null,
+        "median_conversion_time": null,
+        "converted_people_url": "/api/person/funnel/?...",
+        "dropped_people_url": null
+      },
+      {
+        "action_id": "listing_viewed",
+        "name": "listing_viewed",
+        "custom_name": null,
+        "order": 1,
+        "type": "events",
+        "count": 190,
+        "people": [],
+        "average_conversion_time": null,
+        "median_conversion_time": null,
+        "converted_people_url": "/api/person/funnel/?...",
+        "dropped_people_url": null
+      }
+    ]
+  ]
+}

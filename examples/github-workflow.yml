@@ -1,0 +1,34 @@
+# aftercheck: every morning, run the follow-ups that are due and open or update
+# one GitHub issue per follow-up (it mentions the owner, with numbers and pass/fail).
+# Copy to .github/workflows/aftercheck.yml, or run `npx aftercheck init --workflow`.
+name: aftercheck
+
+on:
+  schedule:
+    - cron: "17 6 * * *" # 06:17 UTC every day
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  aftercheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Run due follow-ups and report them as issues
+        run: npx --yes aftercheck@0 report --notify
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Only what your checks use. Secrets: Settings → Secrets and variables → Actions.
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+          POSTHOG_API_KEY: ${{ secrets.POSTHOG_API_KEY }}
+          POSTHOG_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
+          POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}

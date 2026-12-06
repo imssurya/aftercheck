@@ -1,0 +1,6 @@
+title: Bad source
+due: 2026-12-08
+expect: Something
+checks:
+  - source: datadog
+    query: avg:latency

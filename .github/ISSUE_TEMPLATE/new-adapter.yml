@@ -1,0 +1,38 @@
+name: New source or notifier
+description: Suggest (or offer to build) a place aftercheck can read numbers from, or report to.
+labels: ["adapter"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options: ["Source (where numbers come from)", "Notifier (who hears about due follow-ups)", "Agent integration"]
+    validations:
+      required: true
+  - type: input
+    id: service
+    attributes:
+      label: Service
+      placeholder: e.g. Mixpanel, Linear, Microsoft Teams
+    validations:
+      required: true
+  - type: textarea
+    id: followup
+    attributes:
+      label: The follow-up you'd write with it
+      description: A real example helps us shape the config.
+      placeholder: |
+        - source: mixpanel
+          funnel: [signup_started, signup_completed]
+          window: 7d
+          pass: after >= baseline - 0.01
+  - type: input
+    id: api
+    attributes:
+      label: API docs link
+  - type: checkboxes
+    id: build
+    attributes:
+      label: Building it
+      options:
+        - label: I'd like to build this myself (see CONTRIBUTING.md)

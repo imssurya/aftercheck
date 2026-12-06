@@ -1,0 +1,36 @@
+{
+  "cache_key": "cache_8a1f",
+  "is_cached": false,
+  "last_refresh": "2026-12-11T09:00:03Z",
+  "timezone": "UTC",
+  "results": [
+    {
+      "action_id": "app_opened",
+      "name": "app_opened",
+      "custom_name": null,
+      "order": 0,
+      "type": "events",
+      "count": 1200,
+      "people": [],
+      "average_conversion_time": null,
+      "median_conversion_time": null,
+      "converted_people_url": "/api/person/funnel/?...",
+      "dropped_people_url": null
+    },
+    {
+      "action_id": "listing_viewed",
+      "name": "listing_viewed",
+      "custom_name": null,
+      "order": 1,
+      "type": "events",
+      "count": 540,
+      "people": [],
+      "average_conversion_time": 48.2,
+      "median_conversion_time": 48.2,
+      "converted_people_url": "/api/person/funnel/?...",
+      "dropped_people_url": null
+    }
+  ],
+  "hogql": "SELECT …",
+  "timings": []
+}

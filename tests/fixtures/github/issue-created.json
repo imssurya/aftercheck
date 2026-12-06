@@ -1,0 +1,16 @@
+{
+  "id": 2900000001,
+  "number": 12,
+  "state": "open",
+  "title": "aftercheck: Photos still load (FAIL)",
+  "body": "…",
+  "html_url": "https://github.com/example/app/issues/12",
+  "labels": [
+    {
+      "name": "aftercheck"
+    }
+  ],
+  "user": {
+    "login": "github-actions[bot]"
+  }
+}

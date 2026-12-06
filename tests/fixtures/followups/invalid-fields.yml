@@ -1,0 +1,10 @@
+title: Bad fields
+due: 2026-13-45
+expect: Something
+colour: blue
+checks:
+  - source: posthog
+    funnel: [a, b]
+    event: c
+    window: five days
+    pass: after >=

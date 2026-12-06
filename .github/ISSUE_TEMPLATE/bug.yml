@@ -1,0 +1,21 @@
+name: Bug
+description: Something doesn't work as the README says.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps, command and follow-up file
+      description: Remove any keys or private details first. aftercheck never needs them in an issue.
+      render: shell
+  - type: input
+    id: version
+    attributes:
+      label: aftercheck version and Node version
+      placeholder: "aftercheck --version / node --version"

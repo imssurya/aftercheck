@@ -1,0 +1,14 @@
+{
+  "name": "aftercheck",
+  "description": "aftercheck: agent follow-ups for shipped changes, kept in the repo and actually checked.",
+  "owner": {
+    "name": "Suryaprakash"
+  },
+  "plugins": [
+    {
+      "name": "aftercheck",
+      "source": "./claude-plugin",
+      "description": "Agent follow-ups for shipped changes, kept in the repo: due follow-ups at session start, plus MCP tools to record, run and close them."
+    }
+  ]
+}

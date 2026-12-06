@@ -1,0 +1,6 @@
+# A plain reminder: no checks, just a date and what should be true.
+title: The App Store reviewer has answered about the rejected build
+due: 2026-12-09
+expect: Build 1.5.1 is approved, or we know what to change
+status: open
+created: 2026-12-06

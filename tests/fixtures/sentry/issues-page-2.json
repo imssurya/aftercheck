@@ -1,0 +1,48 @@
+[
+  {
+    "id": "6100000005",
+    "shortId": "MOBILE-APP-1C",
+    "title": "RangeError: Maximum call stack size exceeded",
+    "culprit": "src/features/home/useHomeFeed.ts",
+    "permalink": "https://example-org.sentry.io/issues/6100000005/",
+    "logger": null,
+    "level": "error",
+    "status": "unresolved",
+    "substatus": "new",
+    "isPublic": false,
+    "platform": "javascript",
+    "isUnhandled": true,
+    "project": {
+      "id": "4507000000000001",
+      "name": "mobile-app",
+      "slug": "mobile-app",
+      "platform": "react-native"
+    },
+    "type": "error",
+    "metadata": {
+      "type": "RangeError",
+      "value": "Maximum call stack size exceeded"
+    },
+    "numComments": 0,
+    "assignedTo": null,
+    "isBookmarked": false,
+    "isSubscribed": false,
+    "hasSeen": false,
+    "annotations": [],
+    "issueType": "error",
+    "issueCategory": "error",
+    "count": "2",
+    "userCount": 1,
+    "firstSeen": "2026-12-06T21:40:00.000Z",
+    "lastSeen": "2026-12-06T21:41:00.000Z",
+    "lifetime": {
+      "count": "2",
+      "userCount": 1,
+      "firstSeen": "2026-12-06T21:40:00.000Z",
+      "lastSeen": "2026-12-06T21:41:00.000Z"
+    },
+    "stats": {
+      "24h": []
+    }
+  }
+]

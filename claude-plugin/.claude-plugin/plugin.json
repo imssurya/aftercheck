@@ -1,0 +1,19 @@
+{
+  "name": "aftercheck",
+  "version": "0.1.0",
+  "description": "Agent follow-ups for shipped changes, kept in the repo (.aftercheck/*.yml). Shows due follow-ups when a session starts, and gives Claude tools to record, run and close them.",
+  "author": {
+    "name": "Suryaprakash"
+  },
+  "license": "MIT",
+  "keywords": [
+    "agent-followup",
+    "follow-up",
+    "post-release",
+    "posthog",
+    "sentry",
+    "reminders"
+  ],
+  "homepage": "https://github.com/imssurya/aftercheck#readme",
+  "repository": "https://github.com/imssurya/aftercheck"
+}

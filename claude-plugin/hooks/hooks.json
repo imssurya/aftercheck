@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -d \"$CLAUDE_PROJECT_DIR/.aftercheck\" ] && npx --yes aftercheck@0 hook session-start || true",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

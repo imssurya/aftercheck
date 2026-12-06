@@ -1,0 +1,66 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { parse } from "yaml";
+import { describe, expect, it } from "vitest";
+import { parseFollowup } from "../src/core/store.js";
+
+function read(file: string): string {
+  return readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+}
+
+function json(file: string): Record<string, unknown> {
+  return JSON.parse(read(file));
+}
+
+describe("package and integration files", () => {
+  it("ships the CLI, the schema, the snippet and the workflow", () => {
+    const pkg = json("package.json");
+    expect(pkg.type).toBe("module");
+    expect(pkg.bin).toEqual({ aftercheck: "dist/cli.js" });
+    expect(pkg.files).toEqual(expect.arrayContaining(["dist", "schema", "snippets", "examples"]));
+    expect(pkg.exports).toMatchObject({ "./schema.json": "./schema/followup.schema.json" });
+    expect(Object.keys(pkg.dependencies ?? {})).toEqual(["yaml", "zod"]);
+    expect(read("src/cli.ts").startsWith("#!/usr/bin/env node\n")).toBe(true);
+  });
+
+  it("has a valid Claude Code plugin and marketplace", () => {
+    expect(json("claude-plugin/.claude-plugin/plugin.json")).toMatchObject({ name: "aftercheck" });
+    const hooks = JSON.stringify(json("claude-plugin/hooks/hooks.json"));
+    expect(hooks).toContain("SessionStart");
+    expect(hooks).toContain("aftercheck@0 hook session-start");
+    expect(json("claude-plugin/.mcp.json")).toEqual({ mcpServers: { aftercheck: { command: "npx", args: ["--yes", "aftercheck@0", "mcp"] } } });
+    expect(json(".claude-plugin/marketplace.json")).toMatchObject({ plugins: [{ name: "aftercheck", source: "./claude-plugin" }] });
+    expect(read("claude-plugin/skills/aftercheck/SKILL.md")).toMatch(/^---\nname: aftercheck\ndescription: /);
+  });
+
+  it("has a daily workflow that can write issues", () => {
+    const workflow = parse(read("examples/github-workflow.yml"));
+    expect(workflow.on.schedule[0].cron).toMatch(/^\d+ \d+ \* \* \*$/);
+    expect(workflow.permissions).toEqual({ contents: "read", issues: "write" });
+    const steps = workflow.jobs.aftercheck.steps;
+    expect(steps.at(-1).run).toBe("npx --yes aftercheck@0 report --notify");
+    expect(steps.at(-1).env.GITHUB_TOKEN).toBe("${{ secrets.GITHUB_TOKEN }}");
+  });
+
+  it("has a composite action that passes arguments through env, not the script", () => {
+    const action = parse(read("action.yml"));
+    expect(action.runs.using).toBe("composite");
+    const step = action.runs.steps[0];
+    expect(step.run).not.toContain("${{");
+    expect(step.env.AFTERCHECK_ARGS).toBe("${{ inputs.args }}");
+  });
+
+  it("has the agent snippet between markers", () => {
+    const snippet = read("snippets/agents.md");
+    expect(snippet.startsWith("<!-- aftercheck:start -->\n")).toBe(true);
+    expect(snippet.trimEnd().endsWith("<!-- aftercheck:end -->")).toBe(true);
+    expect(snippet).toContain("add_followup");
+  });
+
+  it("ships example follow-ups that are valid", () => {
+    const names = readdirSync(new URL("../examples/followups/", import.meta.url)).filter((name) => name.endsWith(".yml"));
+    expect(names.length).toBeGreaterThanOrEqual(3);
+    for (const name of names) {
+      expect({ name, problems: parseFollowup(read(`examples/followups/${name}`), name).problems }).toEqual({ name, problems: [] });
+    }
+  });
+});

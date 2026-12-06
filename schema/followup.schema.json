@@ -1,0 +1,346 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://unpkg.com/aftercheck@0/schema/followup.schema.json",
+  "title": "aftercheck follow-up",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What to check, as a short sentence."
+    },
+    "due": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "The day the follow-up falls due (YYYY-MM-DD)."
+    },
+    "expect": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What should be true if the change worked, with numbers when there are any."
+    },
+    "owner": {
+      "description": "Who to tell, e.g. \"@octocat\". Mentioned in the GitHub issue.",
+      "type": "string",
+      "minLength": 1
+    },
+    "change": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "description": "What changed, in a few words.",
+          "type": "string",
+          "minLength": 1
+        },
+        "pr": {
+          "description": "Pull request number or URL.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ]
+        },
+        "commit": {
+          "description": "Commit SHA.",
+          "type": "string",
+          "minLength": 1
+        },
+        "release": {
+          "description": "App or package version that carries the change, e.g. 1.5.0.",
+          "type": "string",
+          "minLength": 1
+        },
+        "shipped": {
+          "description": "When the change went live. Windows are measured from here. Default: the follow-up's created date.",
+          "type": "string",
+          "examples": [
+            "2026-12-04",
+            "2026-12-04T09:30:00Z"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "description": "The change this follow-up checks on."
+    },
+    "checks": {
+      "default": [],
+      "description": "Metric checks and checklists. Each has a source: manual, posthog, sentry, …",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "const": "manual"
+              },
+              "name": {
+                "description": "A short label for this checklist.",
+                "type": "string",
+                "minLength": 1
+              },
+              "items": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "done": {
+                          "default": false,
+                          "description": "Set to true once a person has checked it.",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "text"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "description": "Things a person checks by hand. Tick one with `aftercheck done <id> --item <n>`."
+              }
+            },
+            "required": [
+              "source",
+              "items"
+            ],
+            "additionalProperties": false,
+            "description": "A checklist for a person, when there is nothing to query."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "const": "posthog"
+              },
+              "name": {
+                "description": "A short label for this check.",
+                "type": "string",
+                "minLength": 1
+              },
+              "window": {
+                "description": "How long after the change to measure, e.g. 5d. Default: from the change to the due date.",
+                "type": "string",
+                "pattern": "^\\d+\\s*(h|d|w)$",
+                "examples": [
+                  "5d",
+                  "7d",
+                  "2w"
+                ]
+              },
+              "baseline": {
+                "description": "How long before the change to compare with, e.g. 7d. Default: the same length as the window.",
+                "type": "string",
+                "pattern": "^\\d+\\s*(h|d|w)$",
+                "examples": [
+                  "5d",
+                  "7d",
+                  "2w"
+                ]
+              },
+              "pass": {
+                "type": "string",
+                "description": "When the check passes, using the source's values. Example: `after >= baseline - 0.01`. Supports + - * /, < <= > >= == !=, and/or/not, abs/min/max, and percentages like 18%."
+              },
+              "funnel": {
+                "description": "Event names in order. `after` and `baseline` are the conversion from the first step to the last (0 to 1).",
+                "minItems": 2,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "event": {
+                "description": "One event, for a trend. `after` and `baseline` are its daily average.",
+                "type": "string",
+                "minLength": 1
+              },
+              "math": {
+                "default": "total",
+                "description": "For a trend: count every event (total) or unique users per day (dau).",
+                "type": "string",
+                "enum": [
+                  "total",
+                  "dau"
+                ]
+              },
+              "conversion_window": {
+                "description": "For a funnel: how long a person has to finish it. Default 14d.",
+                "type": "string",
+                "pattern": "^\\d+\\s*(h|d|w)$",
+                "examples": [
+                  "5d",
+                  "7d",
+                  "2w"
+                ]
+              },
+              "project": {
+                "description": "PostHog project ID. Default: the POSTHOG_PROJECT_ID variable.",
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\d+$"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "source"
+            ],
+            "additionalProperties": false,
+            "description": "A PostHog funnel conversion or event trend, after the change vs before it."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "const": "sentry"
+              },
+              "name": {
+                "description": "A short label for this check.",
+                "type": "string",
+                "minLength": 1
+              },
+              "window": {
+                "description": "How long after the change to measure, e.g. 5d. Default: from the change to the due date.",
+                "type": "string",
+                "pattern": "^\\d+\\s*(h|d|w)$",
+                "examples": [
+                  "5d",
+                  "7d",
+                  "2w"
+                ]
+              },
+              "baseline": {
+                "description": "How long before the change to compare with, e.g. 7d. Default: the same length as the window.",
+                "type": "string",
+                "pattern": "^\\d+\\s*(h|d|w)$",
+                "examples": [
+                  "5d",
+                  "7d",
+                  "2w"
+                ]
+              },
+              "pass": {
+                "type": "string",
+                "description": "When the check passes, using the source's values. Example: `after >= baseline - 0.01`. Supports + - * /, < <= > >= == !=, and/or/not, abs/min/max, and percentages like 18%."
+              },
+              "org": {
+                "description": "Organisation slug. Default: the SENTRY_ORG variable.",
+                "type": "string",
+                "minLength": 1
+              },
+              "project": {
+                "description": "Project slug(s). Default: the SENTRY_PROJECT variable.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                ]
+              },
+              "environment": {
+                "description": "Only this environment, e.g. production.",
+                "type": "string",
+                "minLength": 1
+              },
+              "release": {
+                "description": "Only events from this release, e.g. 1.5.0.",
+                "type": "string",
+                "minLength": 1
+              },
+              "query": {
+                "description": "Sentry search terms for the issues to look at. Default: is:unresolved.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "source"
+            ],
+            "additionalProperties": false,
+            "description": "New or regressed Sentry issues since the change shipped."
+          }
+        ]
+      }
+    },
+    "notify": {
+      "default": [],
+      "description": "Where to report when it's due, e.g. [github-issue].",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "enum": [
+          "github-issue"
+        ]
+      }
+    },
+    "status": {
+      "default": "open",
+      "description": "open until someone runs `aftercheck done`.",
+      "type": "string",
+      "enum": [
+        "open",
+        "done"
+      ]
+    },
+    "created": {
+      "description": "When the follow-up was written. Default: the date in the file name.",
+      "type": "string",
+      "format": "date",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "closed": {
+      "description": "Set by `aftercheck done`.",
+      "type": "string",
+      "format": "date",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "note": {
+      "description": "The outcome, set by `aftercheck done --note`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title",
+    "due",
+    "expect"
+  ],
+  "additionalProperties": false,
+  "description": "An aftercheck follow-up: a check on a shipped change, due on a date."
+}
