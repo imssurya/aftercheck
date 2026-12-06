@@ -17,9 +17,15 @@ https://github.com/imssurya/aftercheck
 
 ## Privacy
 
-This plugin contains only instructions; it runs nothing by itself. When Claude runs the aftercheck CLI, follow-ups
-stay in your repo, there is no telemetry and no aftercheck server, and checks call only the services a follow-up
-names, with keys you provide in your own environment.
+This plugin contains only instructions; it runs nothing by itself. When Claude runs the aftercheck CLI:
+
+- Follow-ups are files in your repo. There is no telemetry and no aftercheck server, so nothing is retained anywhere
+  else.
+- `npx` downloads the aftercheck package from the npm registry (registry.npmjs.org).
+- A check calls only the service its follow-up names: the GitHub API (api.github.com) for `source: github`, PostHog
+  (us.posthog.com, eu.posthog.com or your own host) for `source: posthog`, and Sentry (sentry.io or your own host) for
+  `source: sentry`. It sends the query for the check's time window, with the key you set in your own environment.
+- Follow-up files can name an owner, such as a GitHub handle, if you add one. They are stored only in your repo.
 
 ## License
 
