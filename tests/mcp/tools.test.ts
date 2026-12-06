@@ -53,7 +53,7 @@ describe("MCP tools", () => {
     );
 
     const run = await byName("run_check").call({ id: "photos" });
-    expect(run.text).toContain("Sentry: new or regressed issues: 0 new, 0 regressed");
+    expect(run.text).toContain("Sentry: new or regressed issues: 0 new (0.0/day vs 0.0/day before), 0 regressed");
     expect(run.text).toMatch(/^⏳ Photos still load \(waiting\)/);
 
     const closed = await byName("close_followup").call({ id: "photos", note: "Fine" });

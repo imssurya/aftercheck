@@ -112,7 +112,7 @@ describe("cli", () => {
     const run = await runCli(["run"], { cwd: repo, now: NOW, env, fetch: fixtureFetch([sentry]).fetch });
     expect(run.code).toBe(0);
     expect(run.stdout).toContain("❌ Photos still load (FAIL)  [2026-12-04-photos]");
-    expect(run.stdout).toContain("❌ Sentry: new or regressed issues: 1 new, 0 regressed");
+    expect(run.stdout).toContain("❌ Sentry: new or regressed issues: 1 new (0.4/day vs 0.0/day before), 0 regressed");
     expect(run.stdout).toContain("[ ] Open Home on a small phone");
 
     const fake = fixtureFetch([

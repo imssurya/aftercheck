@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.2 (2026-12-06)
+
+- Sentry compares with the baseline. It also counts issues first seen in the baseline window before the change
+  (same query), and adds `new_issues_per_day`, `baseline_new_issues` and `baseline_new_issues_per_day`. The default
+  pass rule is now `new_issues_per_day <= baseline_new_issues_per_day and regressed_issues == 0`: on a real app, a
+  few new low-volume issues (ANRs, hangs) appear every day, so "zero new issues" failed whatever the change did.
+  Per-day rates keep the comparison fair while the window is still running. To keep the old, strict rule, write
+  `pass: new_issues == 0 and regressed_issues == 0`.
+
 ## 0.1.1 (2026-12-06)
 
 Fixes from the first run against real PostHog and Sentry data:

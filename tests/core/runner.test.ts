@@ -111,7 +111,7 @@ describe("runFollowup", () => {
     const data = followup({ checks: [{ source: "sentry", org: "acme", pass: "crashes == 0" }] });
     const report = await runFollowup(loaded(data), { fetch: fake.fetch, env: { SENTRY_AUTH_TOKEN: "sntrys_token_value" }, now: NOW });
     expect(report.checks[0]?.status).toBe("error");
-    expect(report.checks[0]?.summary).toMatch(/pass: Unknown value "crashes". Available: events, issues, new_issues/);
+    expect(report.checks[0]?.summary).toMatch(/pass: Unknown value "crashes". Available: baseline_new_issues, baseline_new_issues_per_day, events/);
   });
 
   it("notes when the window is still running", async () => {

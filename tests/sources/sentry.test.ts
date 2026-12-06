@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { evaluatePass } from "../../src/core/expression.js";
 import { nextPageUrl, sentrySource } from "../../src/sources/sentry.js";
 import { fixtureFetch } from "../helpers/fixture-fetch.js";
 import { sourceContext } from "../helpers/source-context.js";
@@ -7,11 +8,13 @@ const TOKEN = "sntrys_fixture_token_0123456789";
 const ISSUES = "https://sentry.io/api/0/organizations/acme/issues/";
 const PAGE_2 = `${ISSUES}?project=mobile-app&cursor=0:100:0`;
 
+const isAfter = (start: string | null): boolean => start === "2026-12-04T00:00:00";
+
 function pagedFetch(): ReturnType<typeof fixtureFetch> {
   return fixtureFetch([
     {
       url: ISSUES,
-      when: (request) => !request.url.searchParams.has("cursor"),
+      when: (request) => isAfter(request.url.searchParams.get("start")) && !request.url.searchParams.has("cursor"),
       fixture: "sentry/issues-page-1.json",
       headers: {
         link: `<${ISSUES}?cursor=0:0:1>; rel="previous"; results="false"; cursor="0:0:1", <${PAGE_2}>; rel="next"; results="true"; cursor="0:100:0"`,
@@ -23,6 +26,11 @@ function pagedFetch(): ReturnType<typeof fixtureFetch> {
       fixture: "sentry/issues-page-2.json",
       headers: { link: `<${ISSUES}?cursor=0:200:0>; rel="next"; results="false"; cursor="0:200:0"` },
     },
+    {
+      url: ISSUES,
+      when: (request) => request.url.searchParams.get("start") === "2026-11-27T00:00:00",
+      fixture: "sentry/issues-baseline.json",
+    },
   ]);
 }
 
@@ -33,15 +41,37 @@ describe("sentry source", () => {
       { source: "sentry", project: "mobile-app", environment: "production" },
       sourceContext(fake.fetch, { SENTRY_AUTH_TOKEN: TOKEN, SENTRY_ORG: "acme" }),
     );
-    expect(result.values).toEqual({ new_issues: 2, regressed_issues: 1, issues: 4, events: 19, users: 12 });
-    expect(result.summary).toBe("2 new, 1 regressed (4 issues with events in the window)");
+    expect(result.values).toEqual({
+      new_issues: 2,
+      new_issues_per_day: 2 / 7,
+      baseline_new_issues: 2,
+      baseline_new_issues_per_day: 2 / 7,
+      regressed_issues: 1,
+      issues: 4,
+      events: 19,
+      users: 12,
+    });
+    expect(result.summary).toBe("2 new (0.3/day vs 0.3/day before), 1 regressed; 4 issues with events in the window");
     expect(result.details).toEqual([
       "new MOBILE-APP-1A: TypeError: Cannot read property 'uri' of undefined (14 events, 9 users)",
       "new MOBILE-APP-1C: RangeError: Maximum call stack size exceeded (2 events, 1 users)",
       "regressed MOBILE-APP-0F: Error: Image decode failed (3 events, 2 users)",
     ]);
     expect(result.links?.[0]).toEqual({ title: "MOBILE-APP-1A", url: "https://example-org.sentry.io/issues/6100000001/" });
-    expect(fake.requests).toHaveLength(2);
+    expect(fake.requests).toHaveLength(3);
+    // Only issues first seen inside the baseline count: MOBILE-APP-07 is years older.
+    expect(fake.requests[2]?.url.searchParams.get("end")).toBe("2026-12-04T00:00:00");
+  });
+
+  it("by default fails on regressions or a faster stream of new issues than before", async () => {
+    const rule = sentrySource.defaultPass ?? "";
+    const result = await sentrySource.execute(
+      { source: "sentry", org: "acme" },
+      sourceContext(pagedFetch().fetch, { SENTRY_AUTH_TOKEN: TOKEN }),
+    );
+    expect(evaluatePass(rule, result.values)).toBe(false); // 1 regressed
+    expect(evaluatePass(rule, { ...result.values, regressed_issues: 0 })).toBe(true); // same rate as before
+    expect(evaluatePass(rule, { ...result.values, regressed_issues: 0, new_issues_per_day: 0.5 })).toBe(false);
   });
 
   it("asks Sentry for the window, project, environment and query", async () => {
@@ -70,7 +100,17 @@ describe("sentry source", () => {
       sourceContext(fake.fetch, { SENTRY_AUTH_TOKEN: TOKEN, SENTRY_URL: "https://sentry.example.com/" }),
     );
     expect(fake.requests[0]?.url.searchParams.get("query")).toBe("is:unresolved level:fatal");
-    expect(result.values).toEqual({ new_issues: 0, regressed_issues: 0, issues: 0, events: 0, users: 0 });
+    expect(result.values).toEqual({
+      new_issues: 0,
+      new_issues_per_day: 0,
+      baseline_new_issues: 0,
+      baseline_new_issues_per_day: 0,
+      regressed_issues: 0,
+      issues: 0,
+      events: 0,
+      users: 0,
+    });
+    expect(fake.requests).toHaveLength(2);
   });
 
   it("needs a token and an organisation", async () => {

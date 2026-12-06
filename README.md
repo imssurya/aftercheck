@@ -42,7 +42,7 @@ checks:
     pass: after >= baseline - 0.02
   - source: sentry
     environment: production
-    window: 7d          # default pass: new_issues == 0 and regressed_issues == 0
+    window: 7d          # default pass: new issues come no faster than before, none regressed
   - source: manual
     items:
       - "Image service logs: most photos are resized in-house; fallbacks to the hosted resizer are rare"
@@ -67,8 +67,8 @@ and `aftercheck run` (or the `run_check` MCP tool) prints:
   due 2026-12-11 · expected: People still open items: …
   ✅ Item views per app open: conversion 45.0% (540/1200) vs 46.0% (506/1100) before
      pass rule: after >= baseline - 0.02
-  ❌ Sentry: new or regressed issues: 1 new, 0 regressed (3 issues with events in the window)
-     pass rule: new_issues == 0 and regressed_issues == 0
+  ❌ Sentry: new or regressed issues: 4 new (0.8/day vs 0.3/day before), 0 regressed; 31 issues with events in the window
+     pass rule: new_issues_per_day <= baseline_new_issues_per_day and regressed_issues == 0
      new MOBILE-APP-1A: TypeError: Cannot read property 'uri' of undefined (14 events, 9 users)
   ⏳ Checklist: 0 of 3 done; needs a person
      [ ] Image service logs: most photos are resized in-house; …
@@ -140,7 +140,7 @@ pending, then pass.
 | Source | Kind | Values for `pass:` | Variables |
 |---|---|---|---|
 | `posthog` | Funnel (`funnel: [a, b, …]`) or trend (`event: x`, `math: total \| dau`) | `after`, `baseline`, `change`, `ratio`, and totals | `POSTHOG_API_KEY` (personal key, `query:read`), `POSTHOG_PROJECT_ID`, `POSTHOG_HOST` |
-| `sentry` | Issues first seen after `shipped`, and regressed ones, in the window | `new_issues`, `regressed_issues`, `issues`, `events`, `users` | `SENTRY_AUTH_TOKEN` (`event:read`), `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_URL` |
+| `sentry` | Issues first seen after `shipped` (and their rate vs the baseline window), and regressed ones | `new_issues`, `new_issues_per_day`, `baseline_new_issues`, `baseline_new_issues_per_day`, `regressed_issues`, `issues`, `events`, `users` | `SENTRY_AUTH_TOKEN` (`event:read`), `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_URL` |
 | `manual` | A checklist (`items:`) a person ticks with `aftercheck done <id> --item <n>` | `done`, `total` | |
 
 | Notifier | What it does | Variables |
