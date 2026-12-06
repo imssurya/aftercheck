@@ -38,12 +38,13 @@
     "lifetime": {
       "count": "14",
       "userCount": 9,
-      "firstSeen": "2026-12-05T07:12:44.000Z",
+      "firstSeen": "2026-12-05T07:12:44.000000Z",
       "lastSeen": "2026-12-10T18:02:11.000Z"
     },
     "stats": {
       "24h": []
-    }
+    },
+    "filtered": null
   },
   {
     "id": "5800000042",
@@ -79,17 +80,18 @@
     "issueCategory": "error",
     "count": "3",
     "userCount": 2,
-    "firstSeen": "2026-10-01T10:00:00.000Z",
+    "firstSeen": "2026-12-05T02:10:00Z",
     "lastSeen": "2026-12-09T08:30:00.000Z",
     "lifetime": {
-      "count": "3",
+      "count": "57",
       "userCount": 2,
-      "firstSeen": "2026-10-01T10:00:00.000Z",
+      "firstSeen": "2026-10-01T10:00:00.000000Z",
       "lastSeen": "2026-12-09T08:30:00.000Z"
     },
     "stats": {
       "24h": []
-    }
+    },
+    "filtered": null
   },
   {
     "id": "5500000007",
@@ -125,16 +127,17 @@
     "issueCategory": "error",
     "count": "120",
     "userCount": 40,
-    "firstSeen": "2026-09-12T05:44:02.000Z",
+    "firstSeen": "2026-12-04T05:01:00Z",
     "lastSeen": "2026-12-11T06:59:00.000Z",
     "lifetime": {
-      "count": "120",
+      "count": "4310",
       "userCount": 40,
-      "firstSeen": "2026-09-12T05:44:02.000Z",
+      "firstSeen": "2026-09-12T05:44:02.000000Z",
       "lastSeen": "2026-12-11T06:59:00.000Z"
     },
     "stats": {
       "24h": []
-    }
+    },
+    "filtered": null
   }
 ]

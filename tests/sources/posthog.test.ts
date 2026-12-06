@@ -84,6 +84,16 @@ describe("posthog source", () => {
     expect(result.summary).toMatch(/users\/day/);
   });
 
+  it("divides by the window's real length, not by PostHog's day buckets", async () => {
+    // A 3-day window in a non-UTC project comes back as 4 buckets, two of them partial.
+    const body = { results: [{ count: 1000, data: [100, 400, 400, 100], days: ["d1", "d2", "d3", "d4"] }] };
+    const fake = fixtureFetch([{ method: "POST", url: QUERY_URL, body }]);
+    const context = sourceContext(fake.fetch, ENV);
+    context.windows.after = { from: new Date("2026-12-04T00:00:00Z"), to: new Date("2026-12-07T00:00:00Z") };
+    const result = await posthogSource.execute({ source: "posthog", event: "listing_viewed", math: "dau" }, context);
+    expect(result.values.after).toBeCloseTo(333.33, 2);
+  });
+
   it("uses the app host, even when given the ingestion host", async () => {
     expect(queryHost(undefined)).toBe("https://us.posthog.com");
     expect(queryHost("https://us.i.posthog.com")).toBe("https://us.posthog.com");

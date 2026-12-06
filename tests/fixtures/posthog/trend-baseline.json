@@ -1,17 +1,8 @@
 {
   "is_cached": false,
-  "timezone": "UTC",
+  "timezone": "Asia/Kolkata",
   "results": [
     {
-      "action": {
-        "id": "listing_viewed",
-        "type": "events",
-        "order": 0,
-        "name": "listing_viewed",
-        "math": "total"
-      },
-      "label": "listing_viewed",
-      "count": 2240,
       "data": [
         320,
         330,
@@ -39,9 +30,10 @@
         "2026-12-02",
         "2026-12-03"
       ],
-      "filter": {
-        "interval": "day"
-      }
+      "count": 2240,
+      "label": "listing_viewed",
+      "order": 0,
+      "custom_name": null
     }
   ]
 }

@@ -1,36 +1,45 @@
 {
-  "cache_key": "cache_77c0",
+  "cache_key": "cache_0000",
+  "cache_target_age": null,
+  "calculation_trigger": null,
+  "error": null,
+  "hogql": "SELECT \u2026",
   "is_cached": false,
   "last_refresh": "2026-12-11T09:00:04Z",
-  "timezone": "UTC",
+  "modifiers": {},
+  "next_allowed_client_refresh": "2026-12-11T09:00:04Z",
+  "query_metadata": {},
+  "query_scan": null,
+  "query_status": null,
+  "resolved_compare_date_range": null,
+  "resolved_date_range": {
+    "date_from": "\u2026",
+    "date_to": "\u2026"
+  },
   "results": [
     {
-      "action_id": "app_opened",
       "name": "app_opened",
       "custom_name": null,
       "order": 0,
-      "type": "events",
-      "count": 1100,
       "people": [],
+      "count": 1100,
       "average_conversion_time": null,
-      "median_conversion_time": null,
-      "converted_people_url": "/api/person/funnel/?...",
-      "dropped_people_url": null
+      "median_conversion_time": null
     },
     {
-      "action_id": "listing_viewed",
       "name": "listing_viewed",
       "custom_name": null,
       "order": 1,
-      "type": "events",
-      "count": 506,
       "people": [],
+      "count": 506,
       "average_conversion_time": 51.0,
-      "median_conversion_time": 51.0,
-      "converted_people_url": "/api/person/funnel/?...",
-      "dropped_people_url": null
+      "median_conversion_time": 51.0
     }
   ],
-  "hogql": "SELECT …",
-  "timings": []
+  "timezone": "Asia/Kolkata",
+  "timings": [],
+  "total_median_conversion_time": null,
+  "used_data_warehouse_sources": [],
+  "warehouse_suggestions": [],
+  "warnings": []
 }

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.1 (2026-12-06)
+
+Fixes from the first run against real PostHog and Sentry data:
+
+- Sentry: an issue counts as new only when it was first seen after the change. With a date range, Sentry's
+  top-level `firstSeen` is the first event inside the window, so before this fix every issue with events in the
+  window counted as new. aftercheck now reads `lifetime.firstSeen`.
+- PostHog trends: per-day averages divide by the window's real length. PostHog buckets days in the project's time
+  zone, so a 7-day window can come back as 8 buckets with partial days at the edges, which made `math: dau` averages
+  too low.
+- The PostHog and Sentry fixtures now mirror the structure of real responses (values are made up).
+
 ## 0.1.0 (2026-12-06)
 
 First version.

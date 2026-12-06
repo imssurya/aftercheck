@@ -33,6 +33,8 @@ const issueSchema = z.looseObject({
   userCount: z.number().optional(),
   firstSeen: z.string().nullable().optional(),
   substatus: z.string().nullable().optional(),
+  /** With start/end, the top-level firstSeen and count cover only the window; lifetime has the real first sighting. */
+  lifetime: z.looseObject({ firstSeen: z.string().nullable().optional() }).nullable().optional(),
 });
 
 type SentryIssue = z.output<typeof issueSchema>;
@@ -71,6 +73,10 @@ async function fetchIssues(url: string, context: SourceContext, token: string): 
     next = nextPageUrl(response.headers.get("link"));
   }
   return issues;
+}
+
+function firstSeenOf(issue: SentryIssue): string | null | undefined {
+  return issue.lifetime?.firstSeen ?? issue.firstSeen;
 }
 
 function issueLine(kind: string, issue: SentryIssue): string {
@@ -128,7 +134,10 @@ export const sentrySource = defineSource({
 
     const issues = await fetchIssues(url.toString(), context, token);
     const anchor = context.windows.anchor.getTime();
-    const fresh = issues.filter((issue) => issue.firstSeen && new Date(issue.firstSeen).getTime() >= anchor);
+    const fresh = issues.filter((issue) => {
+      const firstSeen = firstSeenOf(issue);
+      return Boolean(firstSeen) && new Date(firstSeen ?? "").getTime() >= anchor;
+    });
     const regressed = issues.filter((issue) => !fresh.includes(issue) && issue.substatus === "regressed");
     const flagged = [...fresh, ...regressed];
     const events = flagged.reduce((sum, issue) => sum + Number(issue.count ?? 0), 0);

@@ -124,9 +124,12 @@ async function trend(api: PosthogApi, check: PosthogCheck, range: TimeRange): Pr
   const series = parsed.data.results[0];
   const data = series?.data ?? [];
   const total = series?.count ?? data.reduce((sum, value) => sum + value, 0);
+  // PostHog buckets days in the project's time zone, so a window has partial days at
+  // its edges (a 7-day window can come back as 8 buckets). Dividing by the window's
+  // real length keeps "per day" honest for both maths; for dau, total is the sum of
+  // daily unique users.
   const days = Math.max((range.to.getTime() - range.from.getTime()) / MS.day, 1 / 24);
-  const perDay = check.math === "dau" ? (data.length > 0 ? total / data.length : 0) : total / days;
-  return { total, perDay };
+  return { total, perDay: total / days };
 }
 
 export const posthogSource = defineSource({
@@ -151,7 +154,7 @@ export const posthogSource = defineSource({
   ],
   defaultPass: "after >= baseline * 0.95",
   values: {
-    after: "Funnel: conversion after the change (0-1). Trend: daily average after the change",
+    after: "Funnel: conversion after the change (0-1). Trend: per-day average after the change (dau: daily unique users)",
     baseline: "The same, for the baseline window before the change",
     change: "after - baseline",
     ratio: "after / baseline (left out when the baseline is 0)",
