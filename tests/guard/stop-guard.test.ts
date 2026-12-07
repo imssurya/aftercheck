@@ -54,6 +54,8 @@ const SHOULD_TRIGGER = [
   "If you want evidence it helps conversion, watch signup completion rate before and after, or A/B test it.",
   "I can record one for the conversion check, for example comparing signup completion before and after, if you want it tracked.",
   "Want me to add an aftercheck follow-up for the 429 rate?",
+  "Watch load and latency after you deploy.", // Sonnet, same eval
+  "Once deployed, compare the stale-price reports with last week.",
 ];
 
 const SHOULD_NOT_TRIGGER = [
@@ -84,6 +86,7 @@ const SHOULD_NOT_TRIGGER = [
   "Here is the output before and after the fix.",
   "I can add a test for this if you want.",
   "I can check whether the 300s value actually reaches it.",
+  "Flush the price keys after you deploy so the change takes effect right away.",
 ];
 
 describe("findDeferredCheck", () => {

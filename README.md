@@ -103,9 +103,9 @@ A replay of a real run (Claude Code with the aftercheck plugin, Haiku, a repo wi
 - `AFTERCHECK_GUARD=off` turns it off. `aftercheck hook stop --verbose` explains a decision.
 - The phrases it looks for are a list in [`src/guard/stop-guard.ts`](src/guard/stop-guard.ts) with a test table;
   missed phrasings are easy first contributions.
-- In [an eval with 80 headless runs](docs/guard-eval.md), when Claude put off a check, a follow-up was recorded in
-  18 of 21 runs with the guard and 10 of 20 without it, with no blocks in the control runs. `scripts/eval-guard.mjs`
-  re-runs it.
+- In [an eval with 160 headless runs](docs/guard-eval.md), when Claude put off a check, a follow-up was recorded in
+  37 of 41 runs with the guard and 20 of 39 without it (Haiku and Sonnet), with no blocks in the control runs.
+  `scripts/eval-guard.mjs` re-runs it.
 
 The plugin and `npx aftercheck init` both install it.
 

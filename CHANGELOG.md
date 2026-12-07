@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-- **The follow-up guard catches more.** An eval with 80 headless Claude Code runs
-  ([docs/guard-eval.md](docs/guard-eval.md), `scripts/eval-guard.mjs`) found two gaps, now fixed:
+- **The follow-up guard catches more.** An eval with 160 headless Claude Code runs on Haiku and Sonnet
+  ([docs/guard-eval.md](docs/guard-eval.md), `scripts/eval-guard.mjs`) found these gaps, now fixed:
   - An offer to record a follow-up instead of recording it ("I can record one for the conversion check"), and
-    "after deploying", "after the change ships" and "before and after". Caught: 17 of 21 deferred checks in the eval,
-    up from 9, with no false alarms.
+    "after deploying", "after you deploy", "after the change ships" and "before and after". Caught: 32 of 40
+    deferred checks in the eval, up from 17, with no false alarms.
   - "I haven't recorded a follow-up" no longer counts as a recorded follow-up.
 
 ## 0.3.1 (2026-12-06)

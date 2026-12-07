@@ -58,6 +58,8 @@ export const PHRASES = {
         String.raw `once\s+(?:it['’]?s|it is|this is|they['’]?re|they are|the [\w-]+(?: [\w-]+)? (?:is|are|has|have)(?: been)?)\s+(?:live|deployed|released|rolled out|shipped|merged|in production|out)`,
         String.raw `after\s+(?:the\s+|this\s+|it\s+)?(?:release|deploy(?:ment)?|rollout|launch|ships|goes live|is deployed|is released)`,
         String.raw `after\s+(?:deploying|releasing|shipping|launching|rolling (?:it |this )?out)`,
+        String.raw `(?:after|once)\s+(?:you|we)\s+(?:deploy|release|ship|launch|merge|roll (?:it |this )?out)`,
+        String.raw `once\s+(?:deployed|released|shipped|merged|live)`,
         String.raw `after\s+(?:the|this|your)\s+(?:[\w-]+\s+){1,2}(?:ships|goes (?:live|out)|lands|rolls out|is (?:deployed|released|live|out|merged))`,
         String.raw `before and after`,
         String.raw `post-?(?:release|launch|deploy(?:ment)?)`,
