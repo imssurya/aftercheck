@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **The follow-up guard catches more.** An eval with 80 headless Claude Code runs
+  ([docs/guard-eval.md](docs/guard-eval.md), `scripts/eval-guard.mjs`) found two gaps, now fixed:
+  - An offer to record a follow-up instead of recording it ("I can record one for the conversion check"), and
+    "after deploying", "after the change ships" and "before and after". Caught: 17 of 21 deferred checks in the eval,
+    up from 9, with no false alarms.
+  - "I haven't recorded a follow-up" no longer counts as a recorded follow-up.
+
 ## 0.3.1 (2026-12-06)
 
 - Plugin, ready for the Claude Code plugin directory: the SessionStart hook is a small `node` script (no shell) that
