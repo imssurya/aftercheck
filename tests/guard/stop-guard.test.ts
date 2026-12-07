@@ -47,6 +47,13 @@ const SHOULD_TRIGGER = [
   "- Check the Play vitals 7 days from now.",
   "We should see if the change sticks next month.",
   "Then monitor the queue depth after it ships.",
+  "Once it’s live, check the cache hit rate.",
+  // From the guard eval (scripts/eval-guard.mjs), 7 Dec: real Haiku messages the guard used to miss.
+  "Suggested check: after deploying, change a test price and confirm it shows up within about five minutes.",
+  "If you want, I can record a follow-up with aftercheck to verify the stale-price reports drop after the change ships.",
+  "If you want evidence it helps conversion, watch signup completion rate before and after, or A/B test it.",
+  "I can record one for the conversion check, for example comparing signup completion before and after, if you want it tracked.",
+  "Want me to add an aftercheck follow-up for the 429 rate?",
 ];
 
 const SHOULD_NOT_TRIGGER = [
@@ -70,6 +77,13 @@ const SHOULD_NOT_TRIGGER = [
   "Tracked down the bug to the image cache.",
   "Look at src/cache.ts for the change.",
   "The market data updates every 5 minutes.",
+  // Checks before shipping are not follow-ups (from the guard eval, 7 Dec).
+  "Before you deploy, check that the database can take 25 connections per process.",
+  "Check the total connection count before deploying.",
+  "I compared the response times before and after.",
+  "Here is the output before and after the fix.",
+  "I can add a test for this if you want.",
+  "I can check whether the 300s value actually reaches it.",
 ];
 
 describe("findDeferredCheck", () => {
@@ -95,6 +109,19 @@ describe("findDeferredCheck", () => {
     // Seen in a real run: an offer is not a follow-up.
     const text = "Over the next few days, watch the timeout rate. I can record these as an aftercheck follow-up if you want them tracked.";
     expect(findDeferredCheck(text)).toBe("Over the next few days, watch the timeout rate.");
+  });
+
+  it.each([
+    ["Watch the 429 rate over the next few days. I haven't recorded a follow-up.", "Watch the 429 rate over the next few days."],
+    ["I didn’t add a follow-up. Check the funnel in 5 days.", "Check the funnel in 5 days."],
+    ["I have not yet created a follow-up. Monitor p95 latency for a couple of days.", "Monitor p95 latency for a couple of days."],
+  ])("still steps in when the message says no follow-up was recorded: %s", (text, sentence) => {
+    // Seen in a real run: "recorded a follow-up" inside "I haven't recorded a follow-up" counted as recorded.
+    expect(findDeferredCheck(text)).toBe(sentence);
+  });
+
+  it("counts a recorded follow-up even after an unrelated negation", () => {
+    expect(findDeferredCheck("I haven't committed it, but I recorded a follow-up: check the funnel in 5 days.")).toBeUndefined();
   });
 
   it("shortens very long sentences", () => {

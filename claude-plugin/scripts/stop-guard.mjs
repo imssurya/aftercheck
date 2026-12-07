@@ -55,12 +55,21 @@ export const PHRASES = {
         String.raw `(?:on\s+)?\d{1,2}(?:st|nd|rd|th)?\s+${MONTH}`,
         String.raw `${MONTH}\s+\d{1,2}(?:st|nd|rd|th)?`,
         String.raw `\d{4}-\d{2}-\d{2}`,
-        String.raw `once\s+(?:it'?s|it is|this is|they'?re|they are|the [\w-]+(?: [\w-]+)? (?:is|are|has|have)(?: been)?)\s+(?:live|deployed|released|rolled out|shipped|merged|in production|out)`,
+        String.raw `once\s+(?:it['’]?s|it is|this is|they['’]?re|they are|the [\w-]+(?: [\w-]+)? (?:is|are|has|have)(?: been)?)\s+(?:live|deployed|released|rolled out|shipped|merged|in production|out)`,
         String.raw `after\s+(?:the\s+|this\s+|it\s+)?(?:release|deploy(?:ment)?|rollout|launch|ships|goes live|is deployed|is released)`,
+        String.raw `after\s+(?:deploying|releasing|shipping|launching|rolling (?:it |this )?out)`,
+        String.raw `after\s+(?:the|this|your)\s+(?:[\w-]+\s+){1,2}(?:ships|goes (?:live|out)|lands|rolls out|is (?:deployed|released|live|out|merged))`,
+        String.raw `before and after`,
         String.raw `post-?(?:release|launch|deploy(?:ment)?)`,
     ],
-    /** Phrases that defer a check on their own. */
-    strong: [String.raw `keep an eye on`, String.raw `check back`, String.raw `follow up on`, String.raw `circle back`],
+    /** Phrases that defer a check on their own, including an offer to record one instead of recording it. */
+    strong: [
+        String.raw `keep an eye on`,
+        String.raw `check back`,
+        String.raw `follow up on`,
+        String.raw `circle back`,
+        String.raw `(?:I(?:\s+(?:can|could|will)|['’]ll)|me to|should I|shall I|happy to)\s+(?:also\s+)?(?:(?:record|add|create|set up)\s+(?:a|an|that|this)\s+(?:aftercheck\s+)?follow-?up|record\s+(?:one|it|that|this|these|them))`,
+    ],
     /**
      * The message says a follow-up was recorded. Only real evidence counts: an offer
      * ("I can record this as an aftercheck follow-up") is exactly the case to catch.
@@ -76,7 +85,17 @@ function anyOf(parts) {
 const CHECK = anyOf(PHRASES.check);
 const LATER = anyOf(PHRASES.later);
 const STRONG = anyOf(PHRASES.strong);
-const HANDLED = new RegExp(`(?:${PHRASES.handled.join("|")})`, "i");
+const HANDLED = new RegExp(`(?:${PHRASES.handled.join("|")})`, "gi");
+/** A negation in the two words before a match: "I haven't recorded a follow-up", "not yet created a follow-up". */
+const NEGATED = /(?:\b(?:not|never|no)|n['’]t)(?:\s+[\w'’-]+){0,2}\s+$/i;
+/** Does the message say a follow-up was recorded (and not that it wasn't)? */
+export function saysRecorded(text) {
+    for (const match of text.matchAll(HANDLED)) {
+        if (!NEGATED.test(text.slice(Math.max(0, match.index - 40), match.index)))
+            return true;
+    }
+    return false;
+}
 const MAX_QUOTE = 220;
 /** The message as sentences, without code blocks, quotes or list markers. */
 export function sentencesOf(text) {
@@ -92,7 +111,7 @@ export function sentencesOf(text) {
 }
 /** The first sentence that defers a check to later, if the message doesn't already record it. */
 export function findDeferredCheck(text) {
-    if (HANDLED.test(text))
+    if (saysRecorded(text))
         return undefined;
     const hit = sentencesOf(text).find((sentence) => STRONG.test(sentence) || (CHECK.test(sentence) && LATER.test(sentence)));
     if (!hit)
