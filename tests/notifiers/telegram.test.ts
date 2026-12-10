@@ -28,6 +28,29 @@ describe("telegram notifier", () => {
     await expect(result).rejects.not.toThrow(TOKEN);
   });
 
+  it("does not report success when Telegram rejects a request in a JSON response", async () => {
+    const fake = fixtureFetch([{ method: "POST", url: URL, body: { ok: false, description: TOKEN } }]);
+    await expect(telegramNotifier.notify(sampleReport(), {
+      fetch: fake.fetch, env, secrets: [TOKEN], now: new Date(),
+    })).rejects.toThrow("Telegram did not confirm delivery");
+  });
+
+  it("truncates long messages without splitting an emoji", async () => {
+    const fake = fixtureFetch([{ method: "POST", url: URL, body: { ok: true, result: { message_id: 1 } } }]);
+    await telegramNotifier.notify({ ...sampleReport(), expect: "😀".repeat(3000) }, {
+      fetch: fake.fetch, env, secrets: [TOKEN], now: new Date(),
+    });
+    expect(fake.requests[0]?.body).toEqual(expect.objectContaining({
+      text: expect.stringMatching(/…$/u),
+    }));
+    const body = fake.requests[0]?.body;
+    if (typeof body !== "object" || body === null || !("text" in body) || typeof body.text !== "string") {
+      throw new Error("Expected a text payload");
+    }
+    expect(body.text.length).toBeLessThanOrEqual(4096);
+    expect(new TextDecoder().decode(new TextEncoder().encode(body.text))).toBe(body.text);
+  });
+
   it("requires credentials before sending", async () => {
     const fake = fixtureFetch([]);
     await expect(telegramNotifier.notify(sampleReport(), { fetch: fake.fetch, env: {}, secrets: [], now: new Date() }))

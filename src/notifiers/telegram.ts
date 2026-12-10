@@ -32,11 +32,14 @@ export const telegramNotifier = defineNotifier({
       }
       short += "…";
     }
-    await requestJson(
+    const { body } = await requestJson(
       `https://api.telegram.org/bot${token}/sendMessage`,
       { method: "POST", body: { chat_id: chatId, text: escapeHtml(short), parse_mode: "HTML" } },
       { service: "Telegram", fetch: context.fetch, secrets: [...context.secrets, token] },
     );
+    if (typeof body !== "object" || body === null || !("ok" in body) || body.ok !== true) {
+      throw new Error("Telegram did not confirm delivery.");
+    }
     return { action: "sent", message: "posted to Telegram" };
   },
 });
