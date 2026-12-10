@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`telegram` notifier** ([#16](https://github.com/imssurya/aftercheck/pull/16), thanks @krahul70248): posts a due
+  follow-up's summary to a Telegram chat. Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
 - **The follow-up guard catches more.** An eval with 160 headless Claude Code runs on Haiku and Sonnet
   ([docs/guard-eval.md](docs/guard-eval.md), `scripts/eval-guard.mjs`) found these gaps, now fixed:
   - An offer to record a follow-up instead of recording it ("I can record one for the conversion check"), and

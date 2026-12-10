@@ -179,8 +179,8 @@ pending, then pass.
 
 | Notifier | What it does | Variables |
 |---|---|---|
-| `telegram` | Posts a due follow-up summary to a Telegram chat each run. | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` |
 | `github-issue` | One issue per follow-up (label `aftercheck`), mentioning the owner, with the numbers. Later runs update it; a change of result adds a comment; `aftercheck done` closes it. | `GITHUB_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL` |
+| `telegram` | Posts a due follow-up summary to a Telegram chat each run. | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` |
 
 `aftercheck sources` prints each source's fields, values and an example. More are on the way, and you
 can help: [good first issues](https://github.com/imssurya/aftercheck/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)

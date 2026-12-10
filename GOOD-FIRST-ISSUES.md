@@ -12,7 +12,7 @@ to take it. [CONTRIBUTING.md](CONTRIBUTING.md) has the step-by-step guide and th
 | [#2](https://github.com/imssurya/aftercheck/issues/2) | Notifier: Slack | ★ |
 | [#3](https://github.com/imssurya/aftercheck/issues/3) | Notifier: Discord | ★ |
 | [#4](https://github.com/imssurya/aftercheck/issues/4) | Notifier: ntfy | ★ |
-| [#5](https://github.com/imssurya/aftercheck/issues/5) | Notifier: Telegram | ★★ |
+| [#5](https://github.com/imssurya/aftercheck/issues/5) | Notifier: Telegram (done in [#16](https://github.com/imssurya/aftercheck/pull/16)) | ★★ |
 | [#6](https://github.com/imssurya/aftercheck/issues/6) | Notifier: email | ★★ |
 | [#7](https://github.com/imssurya/aftercheck/issues/7) | Source: Google Analytics 4 / Firebase Analytics | ★★★ |
 | [#8](https://github.com/imssurya/aftercheck/issues/8) | Source: Google Play vitals | ★★★ |
@@ -84,6 +84,8 @@ Difficulty: ★ a good first issue, ★★ needs some API reading, ★★★ aut
 - **Nice touch:** map the status to `priority` (fail → 4, error → 3, pending → 3, pass → 2) and a tag emoji.
 
 ## 5. Notifier: Telegram ★★ · [#5](https://github.com/imssurya/aftercheck/issues/5)
+
+Done in [#16](https://github.com/imssurya/aftercheck/pull/16).
 
 - **API:** `POST https://api.telegram.org/bot<TOKEN>/sendMessage` with `{ "chat_id": …, "text": "…", "parse_mode":
   "HTML" }`.
