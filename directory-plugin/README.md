@@ -11,7 +11,8 @@ PostHog funnels and trends, new Sentry issues, or a checklist for a person.
 - A skill that tells Claude when and how to record a follow-up, and how to run and close the ones that are due.
 - Commands: `/aftercheck-follow-ups:due`, `/aftercheck-follow-ups:add`, `/aftercheck-follow-ups:run`.
 
-The commands use the aftercheck CLI from npm. The full plugin, with a session-start reminder, a Stop hook that
+The commands run the aftercheck CLI from npm, pinned to this plugin's version (`npx aftercheck@0.3.2`), so the
+code that runs is the code that was reviewed. The full plugin, with a session-start reminder, a Stop hook that
 notices deferred checks, and an MCP server, is in the project's own marketplace. Documentation:
 https://github.com/imssurya/aftercheck
 
@@ -21,7 +22,7 @@ This plugin contains only instructions; it runs nothing by itself. When Claude r
 
 - Follow-ups are files in your repo. There is no telemetry and no aftercheck server, so nothing is retained anywhere
   else.
-- `npx` downloads the aftercheck package from the npm registry (registry.npmjs.org).
+- `npx` downloads that exact version of the aftercheck package from the npm registry (registry.npmjs.org).
 - A check calls only the service its follow-up names: the GitHub API (api.github.com) for `source: github`, PostHog
   (us.posthog.com, eu.posthog.com or your own host) for `source: posthog`, and Sentry (sentry.io or your own host) for
   `source: sentry`. It sends the query for the check's time window, with the key you set in your own environment.

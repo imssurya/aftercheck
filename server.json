@@ -3,7 +3,7 @@
   "name": "io.github.imssurya/aftercheck",
   "title": "aftercheck",
   "description": "Agent follow-ups for shipped changes: record a check in the repo, get reminded when due, run it.",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "repository": {
     "url": "https://github.com/imssurya/aftercheck",
     "source": "github"
@@ -13,7 +13,7 @@
     {
       "registryType": "npm",
       "identifier": "aftercheck",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "transport": {
         "type": "stdio"
       },

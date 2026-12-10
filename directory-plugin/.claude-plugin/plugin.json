@@ -1,7 +1,7 @@
 {
   "name": "aftercheck-follow-ups",
   "displayName": "aftercheck follow-ups",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Agent follow-ups for shipped changes, kept in the repo and actually checked. Claude records \"check this in a few days\" as a file next to the change, and runs the checks when it's due.",
   "author": {
     "name": "Suryaprakash"

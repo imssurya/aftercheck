@@ -10,8 +10,8 @@ number when there is one), the change itself (PR, commit, when it shipped), and 
 record it, for example:
 
 ```sh
-npx aftercheck add "<title>" --due 5d --expect "<what should be true>" --check '{source: github, window: 5d}'
+npx aftercheck@0.3.2 add "<title>" --due 5d --expect "<what should be true>" --check '{source: github, window: 5d}'
 ```
 
-`npx aftercheck sources` lists the check sources. Tell the user what you recorded and that the new `.aftercheck/`
+`npx aftercheck@0.3.2 sources` lists the check sources. Tell the user what you recorded and that the new `.aftercheck/`
 file should be committed with the change.

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.2 (2026-12-10)
 
 - **`telegram` notifier** ([#16](https://github.com/imssurya/aftercheck/pull/16), thanks @krahul70248): posts a due
   follow-up's summary to a Telegram chat. Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
@@ -10,6 +10,8 @@
     "after deploying", "after you deploy", "after the change ships" and "before and after". Caught: 32 of 40
     deferred checks in the eval, up from 17, with no false alarms.
   - "I haven't recorded a follow-up" no longer counts as a recorded follow-up.
+- **Directory plugin pins the CLI.** Its commands and skill run `npx aftercheck@<this version>`, so the version that
+  was reviewed is the one that runs. `npm run build` keeps the pin in step with `package.json`.
 
 ## 0.3.1 (2026-12-06)
 

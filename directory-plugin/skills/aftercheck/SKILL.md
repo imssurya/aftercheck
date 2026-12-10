@@ -15,7 +15,7 @@ If you are about to tell the user to check something later ("watch the error rat
 conversion once it's live"), record it first. Ask the user before running the command the first time in a project.
 
 ```sh
-npx aftercheck add "Timeouts drop after raising RETRIES to 5" \
+npx aftercheck@0.3.2 add "Timeouts drop after raising RETRIES to 5" \
   --due 5d \
   --expect "Timeout errors fall and p95 latency stays under 2 s" \
   --pr 412 --shipped 2026-12-06 \
@@ -25,7 +25,7 @@ npx aftercheck add "Timeouts drop after raising RETRIES to 5" \
 
 - `due`: when the data will mean something, usually 3 to 7 days after the release.
 - `expect`: a direction and, when there is one, a number.
-- `--check` takes a check as YAML; `npx aftercheck sources` lists the sources with an example each.
+- `--check` takes a check as YAML; `npx aftercheck@0.3.2 sources` lists the sources with an example each.
 - `--item` adds a step only a person can do.
 
 Then tell the user what you recorded and that the new file should be committed with the change.
@@ -33,16 +33,16 @@ Then tell the user what you recorded and that the new file should be committed w
 ## When follow-ups are due
 
 ```sh
-npx aftercheck due
-npx aftercheck run <id>
+npx aftercheck@0.3.2 due
+npx aftercheck@0.3.2 run <id>
 ```
 
 Report each check's numbers and pass or fail in a sentence or two. Close a follow-up only when the user agrees it is
 settled, with a note of what happened:
 
 ```sh
-npx aftercheck done <id> --note "Timeouts fell from 3.1% to 0.4%"
-npx aftercheck snooze <id> 3d
+npx aftercheck@0.3.2 done <id> --note "Timeouts fell from 3.1% to 0.4%"
+npx aftercheck@0.3.2 snooze <id> 3d
 ```
 
 For automatic reminders at session start and a guard that notices deferred checks, the full aftercheck plugin is in
