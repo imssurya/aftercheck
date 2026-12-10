@@ -76,7 +76,7 @@ describe("follow-up schema", () => {
     it("offers the sources and notifiers as choices", () => {
       const text = JSON.stringify(followupJsonSchema());
       for (const source of ["manual", "posthog", "sentry", "github"]) expect(text).toContain(`"const":"${source}"`);
-      expect(text).toContain('"enum":["github-issue"]');
+      expect(text).toContain('"enum":["github-issue","telegram"]');
     });
 
     it("is up to date in schema/followup.schema.json (run npm run build)", () => {
