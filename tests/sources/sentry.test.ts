@@ -138,6 +138,32 @@ describe("sentry source", () => {
     );
   });
 
+  it("rejects incomplete counts when the page cap is reached", async () => {
+    let requests = 0;
+    const fake: typeof fetch = async () => {
+      requests += 1;
+      return new Response("[]", { headers: { link: `<${ISSUES}?cursor=${requests}>; rel="next"; results="true"` } });
+    };
+    await expect(sentrySource.execute(
+      { source: "sentry", org: "acme" }, sourceContext(fake, { SENTRY_AUTH_TOKEN: TOKEN }),
+    )).rejects.toThrow("pagination limit");
+    expect(requests).toBe(10);
+  });
+
+  it("accepts exactly ten pages when the final page has no more results", async () => {
+    let requests = 0;
+    const fake: typeof fetch = async () => {
+      requests += 1;
+      const more = requests < 10;
+      return new Response("[]", { headers: { link: `<${ISSUES}?cursor=${requests}>; rel="next"; results="${more}"` } });
+    };
+    const result = await sentrySource.execute(
+      { source: "sentry", org: "acme" }, sourceContext(fake, { SENTRY_AUTH_TOKEN: TOKEN }),
+    );
+    expect(result.values.issues).toBe(0);
+    expect(requests).toBe(11);
+  });
+
   it("has a working example and a label", () => {
     expect(sentrySource.label(sentrySource.example)).toBe("Sentry: new or regressed issues");
     expect(sentrySource.schema.safeParse(sentrySource.example).success).toBe(true);
