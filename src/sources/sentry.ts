@@ -73,6 +73,7 @@ async function fetchIssues(url: string, context: SourceContext, token: string): 
     issues.push(...parsed.data);
     next = nextPageUrl(response.headers.get("link"));
   }
+  if (next) throw new SourceError("Sentry pagination limit reached; narrow the query or time window for complete counts.");
   return issues;
 }
 
