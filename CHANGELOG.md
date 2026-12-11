@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A Sentry check no longer passes on a partial list** ([#17](https://github.com/imssurya/aftercheck/pull/17), thanks
+  @krahul70248). Sentry's issue list is read up to 10 pages; when there are more, the check now reports an error and
+  suggests a narrower query or time window. Before, it counted only the pages it had read and could miss regressions.
+
 ## 0.3.2 (2026-12-10)
 
 - **`telegram` notifier** ([#16](https://github.com/imssurya/aftercheck/pull/16), thanks @krahul70248): posts a due
