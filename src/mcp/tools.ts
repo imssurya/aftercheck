@@ -173,4 +173,4 @@ export function createTools(environment: ToolEnvironment): McpTool[] {
 }
 
 export const SERVER_INSTRUCTIONS =
-  "aftercheck keeps follow-ups on shipped changes in the repo (.aftercheck/*.yml). When you tell the user to check something later (a metric, new crashes, a manual test), record it with add_followup instead. When follow-ups are due, mention them, run them with run_check and report the numbers; close them with close_followup only when the user agrees.";
+  "aftercheck keeps follow-ups on shipped changes in the repo (.aftercheck/*.yml). When you tell the user to check something later (a metric, new crashes, a manual test), record it with add_followup instead. Prefer an agent check (source: agent) whenever a number exists that you can get with your tools. When follow-ups are due, mention them; if the user wants them checked, call run_check, measure what agent checks ask for, save it with record_result, and report the numbers and the if_pass/if_fail step. Close them with close_followup only when the user agrees.";

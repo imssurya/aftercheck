@@ -90,7 +90,7 @@ try {
         const list = JSON.parse(lines[1]);
         const names = list.result.tools.map((tool) => tool.name).join(",");
         child.kill();
-        if (names !== "add_followup,list_due,run_check,close_followup") reject(new Error(names));
+        if (names !== "add_followup,list_due,run_check,record_result,close_followup") reject(new Error(names));
         else {
           process.stdout.write("ok\n");
           resolve();

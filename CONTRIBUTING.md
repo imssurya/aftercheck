@@ -27,7 +27,9 @@ src/
   notifiers/      one file per notifier + index.ts (the registry) + notifier.ts (the interface)
   core/           the file format (schema.ts), store, runner, pass expressions, reports, HTTP, redaction
   cli/            the commands (thin: they call core/actions.ts)
-  mcp/            the MCP server (protocol.ts) and its four tools (tools.ts)
+  guard/          the follow-up guard (the phrases that mean "check this later")
+  scan/           `aftercheck scan`: the guard's phrases over past sessions
+  mcp/            the MCP server (protocol.ts) and its five tools (tools.ts)
 tests/            mirrors src/; fixtures/ holds recorded API responses
 schema/           the generated JSON Schema (npm run build writes it; a test checks it's current)
 claude-plugin/    the Claude Code plugin (hook, MCP server, skill)

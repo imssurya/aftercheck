@@ -15,6 +15,8 @@ export interface FollowupSummary {
   state: FollowupState;
   owner?: string;
   expect: string;
+  if_pass?: string;
+  if_fail?: string;
   checks: string[];
 }
 
@@ -27,6 +29,8 @@ export function summarize(followup: LoadedFollowup, today: string): FollowupSumm
     state: followupState(followup.data, today),
     owner: followup.data.owner,
     expect: followup.data.expect,
+    if_pass: followup.data.if_pass,
+    if_fail: followup.data.if_fail,
     checks: followup.data.checks.map((check) => check.source),
   };
 }

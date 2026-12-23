@@ -1,12 +1,12 @@
 ---
 name: aftercheck
-description: Record a follow-up when a change's effect can only be checked later (a metric that should move, crashes to watch, a manual test on a device), and run or close follow-ups that are due. Use instead of telling the user to "check this in a few days".
+description: Record a follow-up when a change's effect can only be checked later (a metric that should move, crashes to watch, a manual test on a device), and measure or close follow-ups that are due. Use instead of telling the user to "check this in a few days".
 ---
 
 # Follow-ups with aftercheck
 
-A follow-up is a YAML file in `.aftercheck/`, committed with the change. It says what should happen, when to look,
-and how to check (a PostHog funnel or trend, new Sentry issues, a checklist for a person).
+A follow-up is a YAML file in `.aftercheck/`, committed with the change. It says what should happen, when to look, how
+to measure it, and what to do next.
 
 ## Record one
 
@@ -16,9 +16,15 @@ When you ship something whose effect shows later, call the `add_followup` tool (
 - `title`: what to check, as a short sentence.
 - `due`: when the data will mean something, usually 3 to 7 days after the release (`5d`, or a date).
 - `expect`: what should be true if the change worked, with a direction and a number when there is one.
+- `if_pass`, `if_fail`: what to do next, agreed with the user before the numbers are in.
 - `change`: `pr`, `commit`, `release`, and `shipped` (when it went live; the before/after windows start there).
-- `checks`: one per number to fetch. `npx aftercheck sources` lists the sources with an example each.
-- `checklist`: steps only a person can do.
+- `checks`, the first that fits:
+  1. `source: agent` for a number you or a later agent can get with your tools (a dashboard, a database, an MCP
+     server). Write `measure` for an agent that hasn't seen this session: where to look, the filters, and what each
+     value means. `pass` names the values: `after >= baseline * 0.9`, `resizes_per_day < 50`.
+  2. `source: http` for a public page or JSON API: `contains`, `not_contains`, or `json` with `pass: value < 5000`.
+  3. `posthog`, `sentry` or `github` when their keys are set up. `npx aftercheck sources` shows an example of each.
+- `checklist`: only for what a person has to judge.
 
 Then tell the user what you recorded, and commit the file with the change.
 
@@ -27,6 +33,13 @@ If the follow-up guard stops your turn ("You told the user to check something la
 
 ## When follow-ups are due
 
-The session start lists them. Mention them briefly. If the user wants, call `run_check` with the id and report the
-numbers and pass/fail. Close one with `close_followup` and a note only when the user agrees it is settled, then
-commit the file. To push one back: `npx aftercheck snooze <id> 3d`.
+The session start lists them. Mention them briefly. If the user wants them checked:
+
+1. Call `run_check` with the id. Agent checks answer with what to measure, the dates and the values needed.
+2. Measure each one with your tools. Ask first if it touches production or needs the user's accounts.
+3. Save it with `record_result`: the numbers you read, good or bad, and the evidence. If you can't get a number, say
+   so; never record a guess. aftercheck applies the pass rule.
+4. Report the numbers, pass or fail, and the `if_pass` or `if_fail` step. Ask before acting on it.
+
+Close one with `close_followup` and a note only when the user agrees it is settled, then commit the file. To push one
+back: `npx aftercheck snooze <id> 3d`.

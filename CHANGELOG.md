@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Agent checks (`source: agent`).** For any number an agent can get with its own tools: `measure` says where to look,
+  the agent records the reading with its evidence (`record_result` in MCP, `aftercheck record` in the CLI), and the
+  `pass:` rule decides. Readings are kept in the follow-up file. An early reading keeps the check waiting.
+- **`aftercheck scan`.** Lists the checks your agent put off in past Claude Code sessions and never recorded. Local
+  only, and it works before any setup. `--review` lets you judge a sample to see how often it's right.
+- **Web checks (`source: http`), no key.** Public pages and JSON APIs: the status, a text that must or must not be
+  there, or a number.
+- **`if_pass` and `if_fail`.** What to do next, decided before the numbers are in. Shown with the result, never run.
+- The agent instructions, the skill and the guard now prefer an agent check over a checklist when there is a number.
+  Re-run `npx aftercheck init` to refresh them.
+- `directory-plugin/` has its own version and no longer changes with CLI releases.
 - **A Sentry check no longer passes on a partial list** ([#17](https://github.com/imssurya/aftercheck/pull/17), thanks
   @krahul70248). Sentry's issue list is read up to 10 pages; when there are more, the check now reports an error and
   suggests a narrower query or time window. Before, it counted only the pages it had read and could miss regressions.

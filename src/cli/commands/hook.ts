@@ -27,12 +27,15 @@ export function sessionStartMessage(
     const checks = item.checks.length > 0 ? `checks: ${item.checks.join(", ")}` : "no checks (a reminder)";
     lines.push(`- ${item.id}: "${item.title}", ${whenText(item.due, today)}; ${checks}${item.owner ? `; owner ${item.owner}` : ""}`);
     lines.push(`  Expected: ${item.expect}`);
+    if (item.if_pass) lines.push(`  If it passes: ${item.if_pass}`);
+    if (item.if_fail) lines.push(`  If it fails: ${item.if_fail}`);
   }
   if (invalidFiles > 0) lines.push(`(${invalidFiles} follow-up file(s) are invalid; \`${cli} validate\` shows why.)`);
   lines.push(
     "",
     "Tell the user about these early in the session, in a sentence or two.",
     `If they want, run the checks (\`${cli} run <id>\`, or the run_check MCP tool) and report the numbers and pass/fail.`,
+    "For an agent check, measure what it asks for with your tools and save it with record_result (or `record`), with the evidence; never a guess.",
     `Close one only when the user agrees it is settled: \`${cli} done <id> --note "what happened"\` (or close_followup), then commit the file.`,
     `To push one back: \`${cli} snooze <id> 3d\`.`,
   );

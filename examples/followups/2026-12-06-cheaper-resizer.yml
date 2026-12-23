@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://unpkg.com/aftercheck@0/schema/followup.schema.json
+title: The hosted resizer is hardly used, so its plan can go
+due: 2026-12-11
+owner: "@octocat"
+expect: Hosted resizes drop from about 900 a day to under 50, and people open items as often as before
+if_pass: Cancel the hosted resizer's plan before it renews on 4 January
+if_fail: Keep the plan, and find which photos still fall back to it
+change:
+  summary: Resize photos in our own image service, with the hosted resizer as a fallback
+  pr: 412
+  shipped: 2026-12-04
+checks:
+  - source: agent
+    name: Hosted resizes per day
+    measure: "The CDN dashboard → Images → Analytics: average transformations per day since 5 Dec (per_day)"
+    pass: per_day < 50
+  - source: agent
+    name: Item views per app open
+    measure: "Analytics → funnel app_opened → item_viewed, all platforms: conversion after and before the change"
+    window: 7d
+    pass: after >= baseline - 2%
+  - source: http
+    name: A resized photo still loads
+    url: https://example.com/photos/sample.webp
+status: open
+created: 2026-12-06

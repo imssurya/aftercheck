@@ -6,17 +6,26 @@ person has to try on a device), don't only tell the user "check this in a few da
 comes back on the day it's due:
 
 - With the MCP server: call `add_followup`.
-- Without it: `npx aftercheck add "<what to check>" --due 5d --expect "<what should be true>" --pr <n> --check '<check as YAML>' --item "<a step for a person>"`.
-  `npx aftercheck sources` lists the check sources (posthog, sentry, manual, …) with an example each.
+- Without it: `npx aftercheck add "<what to check>" --due 5d --expect "<what should be true>" --pr <n> --check '<check as YAML>'`.
 - Commit the new `.aftercheck/<date>-<slug>.yml` with the change.
 
+Pick the check:
+- **A number you can get with your own tools** (a dashboard, a database, an MCP server): `source: agent`, with `measure`
+  (where to look and what each value means, for an agent that hasn't seen this session) and `pass`, e.g.
+  `after >= baseline * 0.9`. Prefer this over a checklist whenever there is a number.
+- **A public page or JSON API:** `source: http` with `contains`, `not_contains` or `json`.
+- **PostHog, Sentry or GitHub with keys set up:** those sources fetch the numbers themselves (`npx aftercheck sources`).
+- **Only a person can tell:** checklist items (`--item`).
+
 Write a good follow-up:
-- `expect` has a direction and, when there is one, a number: "sign-up conversion stays at 18% or better", "no new crashes".
+- `expect` has a direction and, when there is one, a number: "sign-up conversion stays at 18% or better".
+- `if_pass` and `if_fail` say what to do next, agreed with the user now, before the numbers are in.
 - `due` is when the data will mean something, usually 3 to 7 days after the release.
-- Use a `checks` entry when a number can be fetched, and checklist items for what only a person can check.
 - Set `change.shipped` to when the change went live, so the before/after windows line up.
 
-When follow-ups are due (the session start lists them, or `npx aftercheck due`), mention them to the user. Run them
-with `run_check` or `npx aftercheck run <id>` and report the numbers. Close one with `close_followup` or
-`npx aftercheck done <id> --note "..."` only when the user agrees it's settled.
+When follow-ups are due (the session start lists them, or `npx aftercheck due`), mention them to the user. If they want
+them checked: call `run_check` (or `npx aftercheck run <id>`), measure what each agent check asks for, and save it with
+`record_result` (or `npx aftercheck record`). Record the numbers you read, good or bad, with their evidence; never a
+guess. aftercheck applies the pass rule. Report the result and `if_pass`/`if_fail`, and ask before acting on it. Close
+with `close_followup` or `npx aftercheck done <id> --note "..."` only when the user agrees it's settled.
 <!-- aftercheck:end -->

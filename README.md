@@ -8,82 +8,84 @@
 **Agent follow-ups for shipped changes, kept in the repo and actually checked.**
 
 An agent ships a change and says "check the sign-up rate in five days" or "watch Sentry for new crashes this week".
-Then the session ends and nobody checks. aftercheck turns that sentence into a file in the repo, next to the change:
-what should happen, when to look, and how to measure it. When the day comes, your next agent session tells you, any
-agent can run the check, and a daily GitHub Action opens an issue with the numbers and pass/fail.
+Then the session ends and nobody checks. See how often that has happened to you:
 
-> **Status: early (0.x).** The file format and commands may still change. Feedback and adapters are very welcome.
+```sh
+npx aftercheck scan
+```
 
+It reads the Claude Code sessions on your machine and lists the checks your agent put off and never recorded. Nothing
+is installed, and nothing leaves your machine.
+
+aftercheck turns the next one into a file in the repo, next to the change: what should happen, when to look, how to
+measure it, and what to do then. When the day comes, your next agent session tells you, the agent measures it, and the
+rule you wrote before the numbers were in decides whether it passed.
+
+> **Status: early (0.x).** The file format and commands may still change. Feedback is very welcome.
+
+- **Your agent is the adapter.** If your agent can read a number (a dashboard, a database, an MCP server), aftercheck
+  can check it. No key to set up and no integration to wait for.
+- **The rule decides, not the agent.** The agent records numbers and evidence; the `pass:` rule in the repo turns them
+  into pass or fail.
 - **Your agent can't forget.** The follow-up guard (a Claude Code Stop hook) notices when Claude ends a turn with
   "keep an eye on the error rate for a few days" and nothing recorded, and has it record the follow-up first.
 - **In the repo.** One YAML file per follow-up in `.aftercheck/`, reviewed in the PR and committed with the change.
   Nothing lives in an account or a chat history.
-- **Agent-agnostic.** One `npx aftercheck init` sets up Claude Code, Codex, Cursor, Gemini CLI, Antigravity, Copilot
-  and Devin: instructions, the MCP server and, for Claude Code, the hooks.
-- **Checks, not just reminders.** Sources fetch real numbers (CI failures, bug reports and reverts on GitHub with no
-  key needed; PostHog funnels and trends; new or regressed Sentry issues) and compare the window after the change with
-  the baseline before it. A checklist covers what only a person
-  can check.
-- **Small adapters.** A new source or notifier is one file and one fixture test. [Contributions welcome](CONTRIBUTING.md).
+- **Works with your agents.** One `npx aftercheck init` sets up Claude Code, Codex, Cursor, Gemini CLI, Antigravity,
+  Copilot and Devin: instructions, the MCP server and, for Claude Code, the hooks.
+- **Runs without an agent too.** Web pages, JSON APIs, GitHub, PostHog and Sentry checks run in a daily GitHub Action
+  that opens an issue with the numbers.
 
 ## An example
 
-An app's image service starts resizing photos itself instead of paying for a hosted resizer. The risk is broken or
-slow photos; the hoped-for win is a smaller bill. The agent that shipped it writes:
+An app's image service starts resizing photos itself instead of paying for a hosted resizer. The hoped-for win is a
+smaller bill; the risk is photos that don't load. The agent that shipped it writes:
 
 ```yaml
-# .aftercheck/2026-12-06-image-resize.yml
-title: Photos still load after the image service started resizing them itself
+# .aftercheck/2026-12-06-cheaper-resizer.yml
+title: The hosted resizer is hardly used, so its plan can go
 due: 2026-12-11
 owner: "@octocat"
-expect: "People still open items: app_opened → item_viewed conversion stays within 2 points of the week before;
-  no new or regressed app issues in Sentry; the hosted resizer's bill drops"
+expect: Hosted resizes drop from about 900 a day to under 50, and people open items as often as before
+if_pass: Cancel the hosted resizer's plan before it renews on 4 January
+if_fail: Keep the plan, and find which photos still fall back to it
 change:
   summary: Resize photos in our own image service, with the hosted resizer as a fallback
+  pr: 412
   shipped: 2026-12-04
 checks:
-  - source: posthog
-    name: Item views per app open
-    funnel: [app_opened, item_viewed]
-    conversion_window: 1d
-    window: 7d          # 7 days after `shipped`
-    baseline: 7d        # vs the 7 days before it
-    pass: after >= baseline - 0.02
-  - source: sentry
-    environment: production
-    window: 7d          # default pass: new issues come no faster than before, none regressed
-  - source: manual
-    items:
-      - "Image service logs: most photos are resized in-house; fallbacks to the hosted resizer are rare"
-      - "Billing: the hosted resizer's charges this cycle are far below last cycle's"
-      - "On a low-end Android phone: photos on the home feed and an item page look sharp and the right way up"
-notify: [github-issue]
+  - source: agent
+    name: Hosted resizes per day
+    measure: "The CDN dashboard → Images → Analytics: average transformations per day since 5 Dec (per_day)"
+    pass: per_day < 50
+  - source: http
+    name: A resized photo still loads
+    url: https://example.com/photos/sample.webp
 status: open
 created: 2026-12-06
 ```
 
-On 11 December, the SessionStart hook gives a new Claude Code session in that repo this line (and the details,
-for Claude):
+On 11 December, the next Claude Code session in that repo starts with:
 
 ```
-aftercheck: 1 follow-up is due: "Photos still load after the image service started resizing them itself" (due today)
+aftercheck: 1 follow-up is due: "The hosted resizer is hardly used, so its plan can go" (due today)
 ```
 
-and `aftercheck run` (or the `run_check` MCP tool) prints:
+You say "check it". The agent asks aftercheck what to measure, reads the dashboard and records what it saw:
 
 ```
-❌ Photos still load after the image service started resizing them itself (FAIL)  [2026-12-06-image-resize]
-  due 2026-12-11 · expected: People still open items: …
-  ✅ Item views per app open: conversion 45.0% (540/1200) vs 46.0% (506/1100) before
-     pass rule: after >= baseline - 0.02
-  ❌ Sentry: new or regressed issues: 4 new (0.8/day vs 0.3/day before), 0 regressed; 31 issues with events in the window
-     pass rule: new_issues_per_day <= baseline_new_issues_per_day and regressed_issues == 0
-     new MOBILE-APP-1A: TypeError: Cannot read property 'uri' of undefined (14 events, 9 users)
-  ⏳ Checklist: 0 of 3 done; needs a person
-     [ ] Image service logs: most photos are resized in-house; …
+✅ The hosted resizer is hardly used, so its plan can go (pass)  [2026-12-06-cheaper-resizer]
+  due 2026-12-11 · expected: Hosted resizes drop from about 900 a day to under 50, …
+  ✅ Hosted resizes per day: per_day 12 (measured 2026-12-11)
+     pass rule: per_day < 50
+     evidence: CDN dashboard, 5–10 Dec: 1, 28, 18, 12, 6, 9
+  ✅ A resized photo still loads: 1 of 1 as expected
+     pass rule: failed == 0
+  → decided beforehand, if it passes: Cancel the hosted resizer's plan before it renews on 4 January
 ```
 
-(The numbers come from the test fixtures.)
+The reading and its evidence are saved in the file, so the PR shows what was measured. aftercheck can't verify an
+agent's numbers; the evidence is there so a person can.
 
 ## The follow-up guard
 
@@ -115,7 +117,8 @@ The plugin and `npx aftercheck init` both install it.
 npx aftercheck init        # detects your agents; --dry-run shows what it would change
 npx aftercheck add "Shorter welcome copy keeps sign-ups" \
   --due 5d --expect "Welcome → account created stays at 18% or better" --pr 214 --shipped 2026-12-06 \
-  --check '{source: posthog, funnel: [welcome_viewed, account_created], window: 5d, pass: "after >= baseline - 0.01"}' \
+  --if-fail "Bring the old copy back" \
+  --check '{source: agent, measure: "Analytics → funnel welcome_viewed → account_created", window: 5d, pass: "after >= baseline - 1%"}' \
   --item "Read the new copy on a small Android phone"
 git add .aftercheck && git commit -m "chore: follow up on the welcome copy"
 ```
@@ -125,6 +128,7 @@ Then, any day:
 ```sh
 npx aftercheck due                 # what's due today or overdue
 npx aftercheck run                 # run the due checks (or: run <id>)
+npx aftercheck record <id> --value after=18.9% --value baseline=18.4% --evidence "Funnel, 6–11 Dec"
 npx aftercheck done <id> --note "Held at 18.9%"
 npx aftercheck snooze <id> 3d
 ```
@@ -146,6 +150,7 @@ accept any unique part of it (`aftercheck run image-resize`).
 | `title` | yes | What to check, as a short sentence. |
 | `due` | yes | The day it falls due, `YYYY-MM-DD`. `add` also takes `5d`, `2w`, `tomorrow`. |
 | `expect` | yes | What should be true if the change worked, with numbers when there are any. |
+| `if_pass`, `if_fail` | | What to do next, decided before the numbers are in. Shown with the result; aftercheck never runs it. |
 | `owner` | | Who to tell, e.g. `"@octocat"`. Mentioned in the GitHub issue. |
 | `change` | | `summary`, `pr`, `commit`, `release`, and `shipped` (a date or ISO datetime: when it went live). |
 | `checks` | | Metric checks and checklists, each with a `source`. |
@@ -165,13 +170,15 @@ window. If you run a check early, it says how much of the window has passed.
 `after >= baseline - 0.01`, `ratio >= 0.95`, `new_issues == 0 and regressed_issues <= 1`. Each source has a default.
 
 **Statuses.** A check is `pass` or `fail` (from its pass rule), `pending` (waiting for time or a person) or `error`
-(it couldn't run, e.g. a missing key). A follow-up's status is the worst of its checks: fail, then error, then
+(it couldn't run, e.g. a missing key or a page that can't be reached). A follow-up's status is the worst of its checks: fail, then error, then
 pending, then pass.
 
 ## Sources and notifiers
 
 | Source | Kind | Values for `pass:` | Variables |
 |---|---|---|---|
+| `agent` | Any number an agent can get with its own tools. `measure:` says where to look; the agent records the reading with its evidence (`record_result`, or `aftercheck record`) | The names you use in `pass:` | |
+| `http` | Public pages and JSON APIs as they are now: `status`, `contains`, `not_contains`, or a number at `json: path.to.number`. Reads what the server sends, not what JavaScript adds | `failed`, `ok`, `total`, `value` | |
 | `posthog` | Funnel (`funnel: [a, b, …]`) or trend (`event: x`, `math: total \| dau`) | `after`, `baseline`, `change`, `ratio`, and totals | `POSTHOG_API_KEY` (personal key, `query:read`), `POSTHOG_PROJECT_ID`, `POSTHOG_HOST` |
 | `sentry` | Issues first seen after `shipped` (and their rate vs the baseline window), and regressed ones | `new_issues`, `new_issues_per_day`, `baseline_new_issues`, `baseline_new_issues_per_day`, `regressed_issues`, `issues`, `events`, `users` | `SENTRY_AUTH_TOKEN` (`event:read`), `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_URL` |
 | `github` | CI failure rate, new bug reports and revert commits since the change, vs the baseline. **No key** for public repos; in Actions it uses `GITHUB_TOKEN` | `ci_failure_rate`, `baseline_ci_failure_rate`, `new_issues_per_day`, `baseline_new_issues_per_day`, `reverts`, … | `GITHUB_TOKEN` (optional), `GITHUB_REPOSITORY` |
@@ -182,8 +189,8 @@ pending, then pass.
 | `github-issue` | One issue per follow-up (label `aftercheck`), mentioning the owner, with the numbers. Later runs update it; a change of result adds a comment; `aftercheck done` closes it. | `GITHUB_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL` |
 | `telegram` | Posts a due follow-up summary to a Telegram chat each run. | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` |
 
-`aftercheck sources` prints each source's fields, values and an example. More are on the way, and you
-can help: [good first issues](https://github.com/imssurya/aftercheck/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+`aftercheck sources` prints each source's fields, values and an example. For a check that should
+run without an agent, a dedicated source is better, and you can help: [good first issues](https://github.com/imssurya/aftercheck/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 for GA4, Play vitals, Cloudflare, Datadog, Stripe, npm downloads, Slack, Discord, ntfy and more.
 
 ## Agents
@@ -218,12 +225,26 @@ The SessionStart hook prints nothing when nothing is due, never fails a session,
 `systemMessage` for you plus the details for Claude. `aftercheck hook session-start --format text` prints plain text
 for agents whose hooks add stdout to the context.
 
-**MCP server:** `aftercheck mcp` (stdio), with `add_followup`, `list_due`, `run_check` and `close_followup`:
+**MCP server:** `aftercheck mcp` (stdio), with `add_followup`, `list_due`, `run_check`, `record_result` and
+`close_followup`:
 `claude mcp add aftercheck -- npx --yes aftercheck@0 mcp`.
+
+## With Claude Code scheduled tasks
+
+A [scheduled task](https://code.claude.com/docs/en/routines) can wake an agent every morning, and aftercheck tells it
+what to do: the schedule is the alarm clock, and the repo holds the rule and the record. Give a daily task this prompt:
+
+> Run `npx aftercheck due`. If nothing is due, stop. For each due follow-up, run `npx aftercheck run <id>`, measure
+> what its agent checks ask for with your tools, and save it with `npx aftercheck record`. Never guess a number; say
+> which ones you couldn't get. Open a PR with the changed files, with the results and the `if_pass` or `if_fail` step
+> in its description. Don't close follow-ups and don't act on the next step.
+
+The task needs access to whatever the checks measure (its connectors). Checks it can't reach stay waiting.
 
 ## GitHub Action
 
-A daily run of the due follow-ups that opens or updates one issue per follow-up. `aftercheck init --workflow` writes
+A daily run of the due follow-ups that opens or updates one issue per follow-up. Agent checks show as waiting there,
+with what to measure. `aftercheck init --workflow` writes
 [this workflow](examples/github-workflow.yml):
 
 ```yaml
@@ -251,11 +272,13 @@ There is also a composite action ([`action.yml`](action.yml)) that runs the same
 ## CLI
 
 ```
+aftercheck scan [--days 30] [--all-projects]          checks your agent put off and never recorded
 aftercheck add <title> --due <when> --expect <text>   record a follow-up (add --help for all flags)
 aftercheck list [--all]                               open follow-ups, soonest first
 aftercheck due [--within <days>]                      what is due today or overdue
 aftercheck run [id…]                                  run the checks of due (or given) follow-ups
 aftercheck report [id…] [--notify]                    Markdown report; --notify sends it (GitHub issue)
+aftercheck record <id> --value <name>=<n> --evidence <text>   save an agent check's reading
 aftercheck done <id> [--note <text>] [--item <n>]     close a follow-up, or tick checklist items
 aftercheck snooze <id> <when>                         move the due date (3d, 1w, 2026-12-20)
 aftercheck validate                                   check every file against the schema
@@ -274,7 +297,10 @@ Every command takes `--json` and `--dir <path to .aftercheck>`. `run` and `repor
   issues or logs, and each source sees only the variables it declares.
 - Errors from APIs are redacted: known key values and token shapes (`phx_…`, `sntrys_…`, `ghp_…`, `Bearer …`) are
   replaced with `[redacted]`.
-- aftercheck sends nothing anywhere except the APIs your checks and notifiers name. There is no telemetry.
+- aftercheck sends nothing anywhere except the APIs and pages your checks and notifiers name. There is no telemetry.
+- `scan` reads Claude Code's transcripts on your machine, only when you run it, and prints to your terminal. It isn't
+  an MCP tool. Token shapes are redacted.
+- `record` saves evidence in the repo, so keep personal data out of it.
 
 ## Contributing
 
