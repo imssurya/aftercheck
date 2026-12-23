@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://unpkg.com/aftercheck@0/schema/followup.schema.json
+# aftercheck follow-up. Run its checks: npx aftercheck run 2026-12-23-launch-0-4-0
+# Close it: npx aftercheck done 2026-12-23-launch-0-4-0 --note "what happened"
+title: 0.4.0 gets used by people we don't know
+due: 2027-01-13
+owner: "@imssurya"
+expect: At least 5 people outside the project run aftercheck 0.4.0 within two weeks of the launch posts, and weekly npm downloads reach 300 (128 the week before)
+if_pass: Build what those people ask for next
+if_fail: Talk to the people who tried it before building anything more
+change:
+  summary: Agent checks, scan, web checks, if_pass/if_fail
+  release: 0.4.0
+checks:
+  - source: agent
+    name: People outside the project using it
+    measure: "GitHub: count different people, other than imssurya and bots, who since the launch opened an issue or PR here, commented that they use it, or have a public repo with an .aftercheck/ folder (people)"
+    pass: people >= 5
+  - source: http
+    name: npm downloads last week
+    url: https://api.npmjs.org/downloads/point/last-week/aftercheck
+    json: downloads
+    pass: value >= 300
+status: open
+created: 2026-12-23
