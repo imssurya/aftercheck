@@ -79,3 +79,32 @@ export async function requestJson(url: string, request: JsonRequest, options: Ht
   }
   return { status: response.status, headers: response.headers, body };
 }
+
+export interface TextResponse {
+  status: number;
+  text: string;
+}
+
+const MAX_TEXT_BYTES = 5_000_000;
+
+/** GETs a public address and returns its text, whatever the status. Sends no credentials. */
+export async function requestText(url: string, options: HttpOptions): Promise<TextResponse> {
+  const where = `GET ${new URL(url).pathname}`;
+  try {
+    const response = await options.fetch(url, {
+      headers: { accept: "*/*", "user-agent": "aftercheck" },
+      signal: AbortSignal.timeout(options.timeoutMs ?? 30_000),
+    });
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of response.body ?? []) {
+      size += chunk.byteLength;
+      if (size > MAX_TEXT_BYTES) throw new Error(`the response is over ${MAX_TEXT_BYTES / 1_000_000} MB`);
+      chunks.push(chunk);
+    }
+    return { status: response.status, text: Buffer.concat(chunks).toString("utf8") };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new HttpError(redact(`${options.service} could not be read (${where}): ${reason}`, options.secrets), 0);
+  }
+}

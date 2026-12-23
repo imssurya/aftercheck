@@ -176,6 +176,66 @@
             "properties": {
               "source": {
                 "type": "string",
+                "const": "http"
+              },
+              "name": {
+                "description": "A short label for this check.",
+                "type": "string",
+                "minLength": 1
+              },
+              "url": {
+                "description": "One public address.",
+                "type": "string",
+                "format": "uri"
+              },
+              "urls": {
+                "description": "Several addresses; each must match.",
+                "minItems": 1,
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              "status": {
+                "default": 200,
+                "description": "The status each must answer with, after redirects.",
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 599
+              },
+              "contains": {
+                "description": "Text each response must contain. Ignores case and line breaks.",
+                "type": "string",
+                "minLength": 1
+              },
+              "not_contains": {
+                "description": "Text no response may contain. It reads what the server sends, so text added by JavaScript isn't seen.",
+                "type": "string",
+                "minLength": 1
+              },
+              "json": {
+                "description": "Path to a number in a JSON response, e.g. `data.0.count`. Needs `url` and a pass rule on `value`.",
+                "type": "string",
+                "minLength": 1
+              },
+              "pass": {
+                "type": "string",
+                "description": "When the check passes, using the source's values. Example: `after >= baseline - 0.01`. Supports + - * /, < <= > >= == !=, and/or/not, abs/min/max, and percentages like 18%."
+              }
+            },
+            "required": [
+              "source"
+            ],
+            "additionalProperties": false,
+            "description": "A public page or API: does it answer, does it (not) contain a text, or what number is in its JSON. No key needed."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
                 "const": "manual"
               },
               "name": {
