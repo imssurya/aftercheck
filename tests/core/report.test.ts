@@ -68,3 +68,12 @@ describe("reports", () => {
     expect(text).toContain("MOBILE-APP-1A: https://example-org.sentry.io/issues/1/");
   });
 });
+
+describe("what was decided beforehand", () => {
+  it("is shown in both reports, only when there is something to do", () => {
+    const report = sampleReport({ next: "Turn the flag off" });
+    expect(renderText(report)).toContain("→ decided beforehand, if it fails: Turn the flag off");
+    expect(renderMarkdown(report)).toContain("**Decided beforehand, if it fails:** Turn the flag off");
+    expect(renderText(sampleReport())).not.toContain("decided beforehand");
+  });
+});

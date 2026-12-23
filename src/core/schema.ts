@@ -37,6 +37,8 @@ export const followupSchema = z
       .string()
       .min(1)
       .describe("What should be true if the change worked, with numbers when there are any."),
+    if_pass: z.string().min(1).optional().describe("What to do when it passes, decided now, before the numbers are in."),
+    if_fail: z.string().min(1).optional().describe("What to do when it fails, e.g. \"turn the flag off and tell @octocat\". Shown, never run."),
     owner: z.string().min(1).optional().describe('Who to tell, e.g. "@octocat". Mentioned in the GitHub issue.'),
     change: changeSchema.optional(),
     checks: z

@@ -33,6 +33,23 @@ describe("overallStatus", () => {
   });
 });
 
+function items(done: boolean): Followup["checks"] {
+  return [{ source: "manual", items: [{ text: "Look", done }] }];
+}
+
+describe("if_pass and if_fail", () => {
+  const options = { fetch: fixtureFetch([]).fetch, env: {}, now: NOW };
+  const base = { if_pass: "Delete the old path", if_fail: "Turn the flag off" };
+
+  it("reports only the one that applies, and neither while waiting", async () => {
+    expect((await runFollowup(loaded(followup({ ...base, checks: items(true) })), options)).next).toBe("Delete the old path");
+    expect((await runFollowup(loaded(followup({ ...base, checks: items(false) })), options)).next).toBeUndefined();
+    const reading = { at: "2026-12-11T08:00:00Z", values: { n: 5 }, evidence: "x" };
+    const failing = followup({ ...base, checks: [{ source: "agent", measure: "m", pass: "n < 1", results: [reading] }] });
+    expect(await runFollowup(loaded(failing), options)).toMatchObject({ status: "fail", next: "Turn the flag off" });
+  });
+});
+
 describe("followupState", () => {
   it("knows done, overdue, due and upcoming", () => {
     expect(followupState(followup({ status: "done" }), "2026-12-20")).toBe("done");

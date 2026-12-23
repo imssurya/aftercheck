@@ -27,6 +27,8 @@ export interface AddInput {
   /** YYYY-MM-DD, today, tomorrow, or a duration from today such as 5d. */
   due: string;
   expect: string;
+  if_pass?: string;
+  if_fail?: string;
   owner?: string;
   change?: Record<string, unknown>;
   checks?: unknown[];
@@ -52,6 +54,8 @@ export async function addFollowup(store: Store, input: AddInput, today: string):
     due,
     owner: input.owner ?? undefined,
     expect: input.expect,
+    if_pass: input.if_pass ?? undefined,
+    if_fail: input.if_fail ?? undefined,
     change: withoutNulls(input.change) ?? undefined,
     checks: withoutNulls(checks),
     notify: input.notify ?? [],

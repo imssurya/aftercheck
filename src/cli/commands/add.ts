@@ -11,6 +11,7 @@ export const ADD_USAGE = `aftercheck add <title> --due <when> --expect <text> [o
 
   --due <when>         YYYY-MM-DD, today, tomorrow, or from today: 5d, 2w
   --expect <text>      What should be true if the change worked
+  --if-pass <text>     What to do if it passes, decided now   --if-fail <text>
   --owner <@handle>    Who to tell
   --summary <text>     The change, in a few words      --pr <number|url>
   --commit <sha>       --release <version>              --shipped <date|datetime>
@@ -45,6 +46,8 @@ export async function addCommand(args: string[], io: CliIo): Promise<number> {
   const { values, positionals } = parseCommandArgs(args, {
     due: { type: "string" },
     expect: { type: "string" },
+    "if-pass": { type: "string" },
+    "if-fail": { type: "string" },
     owner: { type: "string" },
     summary: { type: "string" },
     pr: { type: "string" },
@@ -87,6 +90,8 @@ export async function addCommand(args: string[], io: CliIo): Promise<number> {
     title,
     due,
     expect,
+    if_pass: values["if-pass"] ?? stringOf(base.if_pass),
+    if_fail: values["if-fail"] ?? stringOf(base.if_fail),
     owner: values.owner ?? stringOf(base.owner),
     change: Object.keys(change).length > 0 ? change : undefined,
     checks: [...baseChecks, ...(values.check ?? []).map((text) => parseStructured(text, "--check"))],

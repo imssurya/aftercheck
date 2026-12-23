@@ -151,6 +151,7 @@ export async function runFollowup(loaded: LoadedFollowup, options: RunOptions): 
   for (const check of loaded.data.checks) {
     checks.push(await runCheck(loaded, check, options));
   }
+  const status = overallStatus(checks.map((check) => check.status));
   return {
     id: loaded.id,
     path: loaded.path,
@@ -160,7 +161,8 @@ export async function runFollowup(loaded: LoadedFollowup, options: RunOptions): 
     owner: loaded.data.owner,
     change: loaded.data.change,
     state: followupState(loaded.data, localDate(options.now)),
-    status: overallStatus(checks.map((check) => check.status)),
+    status,
+    next: status === "pass" ? loaded.data.if_pass : status === "fail" ? loaded.data.if_fail : undefined,
     ranAt: options.now.toISOString(),
     checks,
   };

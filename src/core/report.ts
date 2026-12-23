@@ -72,6 +72,7 @@ export function renderMarkdown(report: FollowupReport, options: { cli?: string }
   const change = changeLine(report);
   if (change) lines.push(`**Change:** ${change}  `);
   lines.push(`**Expected:** ${report.expect}`, "");
+  if (report.next) lines.push(`**Decided beforehand, if it ${report.status === "pass" ? "passes" : "fails"}:** ${report.next}`, "");
   if (report.checks.length === 0) {
     lines.push("No checks to run: this is a reminder for a person.");
   } else {
@@ -99,6 +100,7 @@ export function renderText(report: FollowupReport): string {
     for (const detail of check.details) lines.push(`     ${detail}`);
     for (const link of check.links) lines.push(`     ${link.title}: ${link.url}`);
   }
+  if (report.next) lines.push(`  → decided beforehand, if it ${report.status === "pass" ? "passes" : "fails"}: ${report.next}`);
   if (report.checks.length === 0) lines.push("  (no checks: a reminder for a person)");
   return lines.join("\n");
 }

@@ -147,7 +147,7 @@ export function slugify(title: string): string {
   return words.join("-").slice(0, 48).replace(/-+$/, "") || "follow-up";
 }
 
-const KEY_ORDER = ["title", "due", "owner", "expect", "change", "checks", "notify", "status", "created", "closed", "note"];
+const KEY_ORDER = ["title", "due", "owner", "expect", "if_pass", "if_fail", "change", "checks", "notify", "status", "created", "closed", "note"];
 
 function keyRank(key: string): number {
   return KEY_ORDER.includes(key) ? KEY_ORDER.indexOf(key) : KEY_ORDER.length;

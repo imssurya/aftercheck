@@ -39,6 +39,8 @@ export interface FollowupReport {
   title: string;
   due: string;
   expect: string;
+  /** The follow-up's if_pass or if_fail, once its status is pass or fail. */
+  next?: string;
   owner?: string;
   change?: Change;
   state: FollowupState;

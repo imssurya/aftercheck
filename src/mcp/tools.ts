@@ -22,6 +22,8 @@ const addInputSchema = z.strictObject({
   title: z.string().min(1).describe("What to check, as a short sentence."),
   due: z.string().min(1).describe("YYYY-MM-DD, or from today: 3d, 5d, 2w. Pick when the data will mean something."),
   expect: z.string().min(1).describe('What should be true if the change worked, with a number: "conversion stays at 18% or better".'),
+  if_pass: z.string().min(1).optional().describe("What to do if it passes, agreed now, before the numbers are in."),
+  if_fail: z.string().min(1).optional().describe('What to do if it fails, e.g. "turn the flag off". Shown when due; never run by aftercheck.'),
   owner: z.string().min(1).optional().describe('Who to tell, e.g. "@octocat".'),
   change: changeSchema.optional(),
   checks: z.array(checkSchema).optional().describe("Metric checks. Each has a source; see each option's fields."),

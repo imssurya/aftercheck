@@ -20,6 +20,16 @@
       "minLength": 1,
       "description": "What should be true if the change worked, with numbers when there are any."
     },
+    "if_pass": {
+      "description": "What to do when it passes, decided now, before the numbers are in.",
+      "type": "string",
+      "minLength": 1
+    },
+    "if_fail": {
+      "description": "What to do when it fails, e.g. \"turn the flag off and tell @octocat\". Shown, never run.",
+      "type": "string",
+      "minLength": 1
+    },
     "owner": {
       "description": "Who to tell, e.g. \"@octocat\". Mentioned in the GitHub issue.",
       "type": "string",

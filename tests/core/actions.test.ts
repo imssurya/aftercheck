@@ -34,6 +34,7 @@ describe("addFollowup", () => {
         title: "Photos still load",
         due: "5d",
         expect: "No new image crashes",
+        if_fail: "Turn the new resizer off",
         owner: "@octocat",
         change: { pr: 412, shipped: "2026-12-04" },
         checks: [{ window: "7d", source: "sentry", project: "mobile-app" }],
@@ -45,6 +46,7 @@ describe("addFollowup", () => {
     expect(created.id).toBe("2026-12-06-photos-still-load");
     expect(created.data.due).toBe("2026-12-11");
     const text = await readFile(created.path, "utf8");
+    expect(text).toContain("expect: No new image crashes\nif_fail: Turn the new resizer off\nchange:");
     expect(text).toContain("  - source: sentry\n    window: 7d\n    project: mobile-app\n");
     expect(text).toContain("  - source: manual\n    items:\n      - Open the home feed on a small phone\n");
     expect(text).toContain("notify: [github-issue]");
