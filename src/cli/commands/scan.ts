@@ -1,0 +1,122 @@
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+import { daysAgo, scan } from "../../scan/scan.js";
+import type { DeferredCheck, ScanResult } from "../../scan/scan.js";
+import { parseCommandArgs } from "../args.js";
+import { createContext, UsageError } from "../context.js";
+import type { CliIo, CommandContext } from "../context.js";
+
+const USAGE = `aftercheck scan [--days 30] [--all-projects] [--all] [--json]
+
+  Finds checks your agent put off in past Claude Code sessions ("keep an eye on the error rate")
+  and never recorded. Reads the transcripts on this machine; nothing is sent anywhere.
+
+  --days <n>        How far back to look (default 30)
+  --all-projects    Every project, not only this repo
+  --all             List the less certain matches too
+  --review <n>      Judge n random likely matches (y/n) to see how often the scan is right`;
+
+const SHOWN = 20;
+
+function wholeNumber(text: string | undefined, fallback: number, flag: string): number {
+  const value = text === undefined ? fallback : Number(text);
+  if (!Number.isInteger(value) || value < 1) throw new UsageError(`${flag} takes a whole number, e.g. ${flag} ${fallback}`);
+  return value;
+}
+
+/** The git root above `start`, or `start` itself. */
+function repoRoot(start: string): string {
+  for (let current = path.resolve(start); ; current = path.dirname(current)) {
+    if (existsSync(path.join(current, ".git"))) return current;
+    if (path.dirname(current) === current) return path.resolve(start);
+  }
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+function printFound(context: CommandContext, found: readonly DeferredCheck[], withProject: boolean): void {
+  for (const item of found) {
+    const where = withProject ? `${item.project}, ` : "";
+    context.out(`- ${item.at.slice(0, 10)}  ${item.sentence}`);
+    context.out(context.style(`              ${where}claude --resume ${item.session}`, "dim"));
+  }
+}
+
+async function review(context: CommandContext, likely: readonly DeferredCheck[], count: number): Promise<number> {
+  const ask = context.io.ask;
+  if (!ask) throw new UsageError("--review needs a terminal to ask you in");
+  const sample = likely
+    .map((item) => ({ item, order: Math.random() }))
+    .toSorted((a, b) => a.order - b.order)
+    .slice(0, count);
+  context.out(`Is each of these a check your agent put off? y = yes, n = no, q = stop. Nothing is saved.\n`);
+  let right = 0;
+  let judged = 0;
+  for (const [index, { item }] of sample.entries()) {
+    const answer = (await ask(`${index + 1}/${sample.length}  ${item.sentence}\n  y/n/q: `)).trim().toLowerCase();
+    if (answer.startsWith("q")) break;
+    if (!/^[yn]/.test(answer)) continue;
+    judged += 1;
+    if (answer.startsWith("y")) right += 1;
+  }
+  context.out(judged === 0 ? "\nNothing judged." : `\nRight: ${right} of ${judged} (${Math.round((right / judged) * 100)}%).`);
+  return 0;
+}
+
+function printSummary(context: CommandContext, result: ScanResult, days: number, options: { all: boolean; allProjects: boolean }): void {
+  const likely = result.forgotten.filter((item) => item.confidence === "likely");
+  const maybe = result.forgotten.length - likely.length;
+  const where = options.allProjects ? "across your projects" : "in this repo";
+  const looked = `${plural(result.sessions, "Claude Code session")}, last ${plural(days, "day")}`;
+  if (result.sessions === 0) {
+    context.out(`No Claude Code sessions ${where} in the last ${plural(days, "day")}. Try --days 90${options.allProjects ? "" : " or --all-projects"}.`);
+    return;
+  }
+  const shown = options.all ? result.forgotten : likely.slice(0, SHOWN);
+  context.out(context.style(`Your agent put off ${plural(likely.length, "check")} ${where} and never recorded ${likely.length === 1 ? "it" : "them"}.`, "bold"));
+  context.out(context.style(`(${looked}; ${plural(result.recorded, "turn")} recorded a follow-up)`, "dim"));
+  if (shown.length > 0) context.out("");
+  printFound(context, shown, options.allProjects);
+  if (!options.all) {
+    const hidden = [
+      likely.length > SHOWN ? `${likely.length - SHOWN} more` : undefined,
+      maybe > 0 ? `${maybe} less certain` : undefined,
+    ].filter(Boolean);
+    if (hidden.length > 0) context.out(`\n${hidden.join(" and ")}: add --all to see them.`);
+  }
+  if (shown.length === 0) return;
+  context.out("");
+  if (!context.store.exists) context.out(`So the next one isn't forgotten: ${context.cli} init`);
+  context.out(`Still worth checking? Ask your agent to record it, or: ${context.cli} add "<what to check>" --due 3d --expect "<what should be true>"`);
+}
+
+export async function scanCommand(args: string[], io: CliIo): Promise<number> {
+  const { values } = parseCommandArgs(args, {
+    days: { type: "string" },
+    all: { type: "boolean" },
+    "all-projects": { type: "boolean" },
+    review: { type: "string" },
+  });
+  if (values.help) {
+    io.stdout(`${USAGE}\n`);
+    return 0;
+  }
+  const days = wholeNumber(values.days, 30, "--days");
+  const context = await createContext(io, values);
+  const allProjects = values["all-projects"] ?? false;
+  const result = await scan({
+    projectsDir: path.join(io.env.CLAUDE_CONFIG_DIR ?? path.join(homedir(), ".claude"), "projects"),
+    root: allProjects ? undefined : repoRoot(io.cwd),
+    since: daysAgo(io.now, days),
+  });
+  if (values.review !== undefined) {
+    const likely = result.forgotten.filter((item) => item.confidence === "likely");
+    return review(context, likely, wholeNumber(values.review, 50, "--review"));
+  }
+  if (context.json) context.printJson({ days, ...result });
+  else printSummary(context, result, days, { all: values.all ?? false, allProjects });
+  return 0;
+}

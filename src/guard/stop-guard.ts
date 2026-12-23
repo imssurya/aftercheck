@@ -145,10 +145,15 @@ export function findDeferredCheck(text: string): string | undefined {
   return hit.length > MAX_QUOTE ? `${hit.slice(0, MAX_QUOTE - 1)}…` : hit;
 }
 
-/** One parsed JSON object (a transcript line, a content block, the hook input). */
-type Json = Record<string, unknown>;
+/** Does the sentence defer a check by its phrase alone ("keep an eye on"), without needing a date? */
+export function isStrongDeferral(sentence: string): boolean {
+  return STRONG.test(sentence);
+}
 
-function isRecord(value: unknown): value is Json {
+/** One parsed JSON object (a transcript line, a content block, the hook input). */
+export type Json = Record<string, unknown>;
+
+export function isRecord(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -156,13 +161,13 @@ function contentOf(entry: Json): unknown {
   return isRecord(entry.message) ? entry.message.content : undefined;
 }
 
-function blocksOf(entry: Json): Json[] {
+export function blocksOf(entry: Json): Json[] {
   const content = contentOf(entry);
   return Array.isArray(content) ? content.filter(isRecord) : [];
 }
 
 /** A user entry that starts a turn: a prompt, not a tool result. */
-function isPrompt(entry: Json): boolean {
+export function isPrompt(entry: Json): boolean {
   if (entry.type !== "user" || entry.isSidechain === true) return false;
   if (typeof contentOf(entry) === "string") return true;
   const blocks = blocksOf(entry);

@@ -12,6 +12,7 @@ export interface CliOptions {
   env?: Record<string, string | undefined>;
   fetch?: typeof fetch;
   stdin?: string;
+  ask?: (question: string) => Promise<string>;
 }
 
 /** Runs the CLI in-process with fake IO. */
@@ -26,6 +27,7 @@ export async function runCli(args: readonly string[], options: CliOptions): Prom
       stderr += text;
     },
     readStdin: () => Promise.resolve(options.stdin ?? ""),
+    ask: options.ask,
     cwd: options.cwd,
     env: options.env ?? {},
     now: options.now ?? new Date("2026-12-06T09:00:00Z"),

@@ -120,18 +120,22 @@ export function findDeferredCheck(text) {
         return undefined;
     return hit.length > MAX_QUOTE ? `${hit.slice(0, MAX_QUOTE - 1)}…` : hit;
 }
-function isRecord(value) {
+/** Does the sentence defer a check by its phrase alone ("keep an eye on"), without needing a date? */
+export function isStrongDeferral(sentence) {
+    return STRONG.test(sentence);
+}
+export function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function contentOf(entry) {
     return isRecord(entry.message) ? entry.message.content : undefined;
 }
-function blocksOf(entry) {
+export function blocksOf(entry) {
     const content = contentOf(entry);
     return Array.isArray(content) ? content.filter(isRecord) : [];
 }
 /** A user entry that starts a turn: a prompt, not a tool result. */
-function isPrompt(entry) {
+export function isPrompt(entry) {
     if (entry.type !== "user" || entry.isSidechain === true)
         return false;
     if (typeof contentOf(entry) === "string")

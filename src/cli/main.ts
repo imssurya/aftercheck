@@ -9,6 +9,7 @@ import { initCommand } from "./commands/init.js";
 import { dueCommand, listCommand } from "./commands/list.js";
 import { recordCommand } from "./commands/record.js";
 import { reportCommand, runCommand } from "./commands/run.js";
+import { scanCommand } from "./commands/scan.js";
 import { doneCommand, snoozeCommand } from "./commands/update.js";
 import { sourcesCommand, validateCommand } from "./commands/validate.js";
 import { packageVersion, UsageError } from "./context.js";
@@ -20,6 +21,7 @@ export const HELP = `aftercheck: follow-ups on shipped changes, kept in the repo
 
 Usage: aftercheck <command> [options]
 
+  scan [--all-projects]                      checks your agent put off in past sessions and never recorded
   add <title> --due <when> --expect <text>   record a follow-up (see add --help)
   list [--all]                               open follow-ups, soonest first
   due [--within <days>]                      what is due today or overdue
@@ -63,6 +65,7 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   snooze: snoozeCommand,
   validate: validateCommand,
   sources: sourcesCommand,
+  scan: scanCommand,
   init: initCommand,
   hook: hookCommand,
   mcp: mcpCommand,

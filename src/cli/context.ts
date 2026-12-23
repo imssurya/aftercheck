@@ -9,6 +9,8 @@ export interface CliIo {
   stdout(text: string): void;
   stderr(text: string): void;
   readStdin(): Promise<string>;
+  /** Asks the person a question. Only in a terminal. */
+  ask?(question: string): Promise<string>;
   cwd: string;
   env: Readonly<Record<string, string | undefined>>;
   now: Date;
