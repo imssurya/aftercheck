@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-23)
 
 - **Agent checks (`source: agent`).** For any number an agent can get with its own tools: `measure` says where to look,
   the agent records the reading with its evidence (`record_result` in MCP, `aftercheck record` in the CLI), and the
