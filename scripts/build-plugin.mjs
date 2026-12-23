@@ -3,9 +3,11 @@
 // - claude-plugin/scripts/stop-guard.mjs: the compiled follow-up guard (no dependencies)
 // - claude-plugin/scripts/session-start.mjs: the SessionStart hook, pinned to this version
 // - the version in plugin.json and server.json, and the pinned npx version in .mcp.json
-// - the pinned npx version in directory-plugin's commands, skill and README
 // The plugin directory wants exact package versions and hooks that don't run through a shell.
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+//
+// directory-plugin/ is deliberately not touched: it has its own version and pins the CLI release that was
+// submitted for review, so releasing the CLI never changes a plugin that is being reviewed. Update it by hand.
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFile(new URL(path, root), "utf8");
@@ -51,20 +53,8 @@ if (hasFollowups(process.env.CLAUDE_PROJECT_DIR || process.cwd())) {
 `,
 );
 
-for (const manifest of ["claude-plugin/.claude-plugin/plugin.json", "directory-plugin/.claude-plugin/plugin.json"]) {
-  const plugin = JSON.parse(await read(manifest));
-  await writeJson(manifest, { ...plugin, version });
-}
-
-// The directory plugin is only instructions that tell Claude to run the CLI; pin it so the version Anthropic
-// reviewed is the version that runs.
-for (const file of await readdir(new URL("directory-plugin/", root), { recursive: true })) {
-  if (!file.endsWith(".md")) continue;
-  const markdown = `directory-plugin/${file.replaceAll("\\", "/")}`;
-  const text = await read(markdown);
-  const synced = text.replaceAll(/npx aftercheck(?:@\d+\.\d+\.\d+)?(?![\w@.-])/g, `npx ${pinned}`);
-  if (synced !== text) await write(markdown, synced);
-}
+const manifest = "claude-plugin/.claude-plugin/plugin.json";
+await writeJson(manifest, { ...JSON.parse(await read(manifest)), version });
 
 const mcp = JSON.parse(await read("claude-plugin/.mcp.json"));
 mcp.mcpServers.aftercheck.args = ["--yes", pinned, "mcp"];

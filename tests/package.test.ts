@@ -63,8 +63,14 @@ describe("package and integration files", () => {
     expect(files).not.toContain(".mcp.json");
     expect(files.some((file) => file.startsWith("hooks"))).toBe(false);
     const manifest = json("directory-plugin/.claude-plugin/plugin.json");
-    expect(manifest).toMatchObject({ name: "aftercheck-follow-ups", version: json("package.json").version, icon: ".claude-plugin/icon.png" });
+    expect(manifest).toMatchObject({ name: "aftercheck-follow-ups", icon: ".claude-plugin/icon.png" });
     expect(Object.keys(manifest)).not.toContain("network");
+    // It has its own version (scripts/build-plugin.mjs leaves it alone), and every command pins that CLI release.
+    const commands = files
+      .filter((file) => file.endsWith(".md"))
+      .flatMap((file) => read(`directory-plugin/${file}`).match(/npx aftercheck(?:@[\w.-]*\w)?/g) ?? []);
+    expect(commands.length).toBeGreaterThan(0);
+    expect(new Set(commands)).toEqual(new Set([`npx aftercheck@${String(manifest.version)}`]));
   });
 
   it("ships a self-contained guard script in the plugin (rebuilt by npm run build)", () => {
