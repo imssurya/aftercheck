@@ -20,6 +20,8 @@ describe("agent source", () => {
         "then record check 1 with evidence and: after, baseline",
       ],
     });
+    const named = await agentSource.execute({ ...CHECK, pass: "timeouts_after < timeouts_baseline" }, context);
+    expect(named.details).toContain("baseline: 2026-11-27 00:00 → 2026-12-04 00:00 UTC");
     const now = await agentSource.execute({ ...CHECK, pass: "resizes_per_day < 50" }, context);
     expect(now.details?.some((line) => line.startsWith("baseline:"))).toBe(false);
   });

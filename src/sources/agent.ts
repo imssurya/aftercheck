@@ -62,7 +62,8 @@ function instructions(config: AgentCheck, context: SourceContext): string[] {
   const needed = valuesNeeded(config.pass);
   const { anchor, plannedEnd, baseline } = context.windows;
   const lines = [`measure: ${config.measure}`, `after: ${rangeText({ from: anchor, to: plannedEnd })}`];
-  if (needed.includes("baseline")) lines.push(`baseline: ${rangeText(baseline)}`);
+  // Agents name values freely: timeouts_baseline, views_before.
+  if (config.baseline !== undefined || needed.some((name) => /baseline|before/i.test(name))) lines.push(`baseline: ${rangeText(baseline)}`);
   lines.push(`then record check ${context.checkNumber} with evidence and: ${needed.join(", ")}`);
   return lines;
 }
