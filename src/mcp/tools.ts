@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addFollowup, closeFollowup, dueFollowups, getFollowup, InvalidFollowupError } from "../core/actions.js";
+import { addFollowup, closeFollowup, dueFollowups, getFollowup, InvalidFollowupError, recordResult } from "../core/actions.js";
 import { localDate, whenText } from "../core/dates.js";
 import { renderText } from "../core/report.js";
 import { runFollowup } from "../core/runner.js";
@@ -40,6 +40,13 @@ const listInputSchema = z.strictObject({
 
 const idInputSchema = z.strictObject({
   id: z.string().min(1).describe("The follow-up id (file name without .yml), or a unique part of it."),
+});
+
+const recordInputSchema = z.strictObject({
+  id: z.string().min(1).describe("The follow-up id, or a unique part of it."),
+  check: z.number().int().positive().optional().describe("The check's number as run_check shows it. Optional when there is one agent check."),
+  values: z.record(z.string(), z.number()).describe('A number for every name in the pass rule, e.g. {"after": 69, "baseline": 68.4}. Fractions for rates: 0.18, not 18.'),
+  evidence: z.string().min(1).describe("Where the numbers come from (page, query, dates, counts), so a person can check them. No secrets or personal data."),
 });
 
 const closeInputSchema = z.strictObject({
@@ -131,6 +138,20 @@ export function createTools(environment: ToolEnvironment): McpTool[] {
           const followup = await getFollowup(await store(), id);
           const report = await runFollowup(followup, { fetch: environment.fetch, env: environment.env, now: environment.now() });
           return { text: renderText(report) };
+        }),
+    },
+    {
+      name: "record_result",
+      description:
+        "Save what you measured for an agent check. run_check says what to measure, the dates and the values needed. Record the real numbers, good or bad, and only ones you actually read; aftercheck applies the pass rule and answers pass or fail. If you can't get a number, tell the user instead of recording a guess.",
+      inputSchema: inputSchema(recordInputSchema),
+      annotations: { title: "Record a measurement", readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      call: (args) =>
+        safely(async () => {
+          const { id, ...input } = parseArgs(recordInputSchema, args);
+          const { followup } = await recordResult(await store(), id, input, environment.now());
+          const report = await runFollowup(followup, { fetch: environment.fetch, env: environment.env, now: environment.now() });
+          return { text: `${renderText(report)}\n\nRecorded in ${followup.path}. Commit it.` };
         }),
     },
     {

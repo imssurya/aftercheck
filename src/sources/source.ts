@@ -37,6 +37,8 @@ export interface Link {
 export interface FollowupRef {
   id: string;
   title: string;
+  /** The due day, YYYY-MM-DD. */
+  due: string;
   release?: string;
 }
 
@@ -47,6 +49,8 @@ export interface SourceContext {
   now: Date;
   windows: CheckWindows;
   followup: FollowupRef;
+  /** This check's number in the follow-up, starting at 1. */
+  checkNumber: number;
   /** Secret values, for `requestJson`'s redaction. */
   secrets: readonly string[];
 }
@@ -54,7 +58,7 @@ export interface SourceContext {
 export interface SourceResult {
   /** Numbers the `pass` expression can use, e.g. `{ after: 0.19, baseline: 0.18 }`. */
   values: Record<string, number>;
-  /** Set only by sources that decide without an expression (the manual checklist). */
+  /** Set to decide without the pass expression: the manual checklist, or an agent check with no reading yet. */
   status?: "pass" | "fail" | "pending";
   /** One line for people. Defaults to the values. */
   summary?: string;
@@ -62,12 +66,19 @@ export interface SourceResult {
   links?: Link[];
 }
 
+/**
+ * metric: numbers over the after and baseline windows, judged by `pass`.
+ * snapshot: numbers as they are now, judged by `pass`.
+ * agent: numbers an agent measures and records, judged by `pass`.
+ * checklist: decided by a person.
+ */
+export type SourceKind = "metric" | "snapshot" | "agent" | "checklist";
+
 export interface SourceDefinition<S extends z.ZodType> {
   /** The `source:` value in a check, e.g. "sentry". */
   name: string;
   description: string;
-  /** metric: numbers over time windows, judged by `pass`. checklist: decided by a person. */
-  kind: "metric" | "checklist";
+  kind: SourceKind;
   /** Validates one check of this source. Must have `source: z.literal(name)`. */
   schema: S;
   env: readonly EnvVar[];
@@ -86,7 +97,7 @@ export interface SourceDefinition<S extends z.ZodType> {
 export interface Source {
   name: string;
   description: string;
-  kind: "metric" | "checklist";
+  kind: SourceKind;
   env: readonly EnvVar[];
   defaultPass?: string;
   values: Readonly<Record<string, string>>;

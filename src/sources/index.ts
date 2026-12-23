@@ -3,15 +3,16 @@
  * (copy `template.ts`), then add it to SOURCES and to `checkSchema` below.
  */
 import { z } from "zod";
+import { agentSchema, agentSource } from "./agent.js";
 import { githubSchema, githubSource } from "./github.js";
 import { manualSchema, manualSource } from "./manual.js";
 import { posthogSchema, posthogSource } from "./posthog.js";
 import { sentrySchema, sentrySource } from "./sentry.js";
 import type { Source } from "./source.js";
 
-export const SOURCES: readonly Source[] = [manualSource, posthogSource, sentrySource, githubSource];
+export const SOURCES: readonly Source[] = [agentSource, manualSource, posthogSource, sentrySource, githubSource];
 
-export const checkSchema = z.discriminatedUnion("source", [manualSchema, posthogSchema, sentrySchema, githubSchema]);
+export const checkSchema = z.discriminatedUnion("source", [agentSchema, manualSchema, posthogSchema, sentrySchema, githubSchema]);
 
 export type CheckConfig = z.output<typeof checkSchema>;
 

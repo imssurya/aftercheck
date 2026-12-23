@@ -9,10 +9,11 @@ export {
   closeNotified,
   dueFollowups,
   notifyReports,
+  recordResult,
   snoozeFollowup,
   tickItems,
 } from "./core/actions.js";
-export type { AddInput, NotifyOutcome } from "./core/actions.js";
+export type { AddInput, NotifyOutcome, ResultInput } from "./core/actions.js";
 export { evaluatePass, ExpressionError, parseExpression } from "./core/expression.js";
 export { followupJsonSchema } from "./core/json-schema.js";
 export { renderMarkdown, renderText } from "./core/report.js";

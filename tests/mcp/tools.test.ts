@@ -22,10 +22,10 @@ async function tools(files: Record<string, string> = {}, env: Record<string, str
 }
 
 describe("MCP tools", () => {
-  it("offers exactly the four tools, with JSON Schemas", async () => {
+  it("offers exactly the five tools, with JSON Schemas", async () => {
     const { repo } = await tools();
     const list = createTools({ cwd: repo, env: {}, fetch: fixtureFetch([]).fetch, now: () => NOW });
-    expect(list.map((tool) => tool.name)).toEqual(["add_followup", "list_due", "run_check", "close_followup"]);
+    expect(list.map((tool) => tool.name)).toEqual(["add_followup", "list_due", "run_check", "record_result", "close_followup"]);
     const add = list[0];
     expect(add?.inputSchema).toMatchObject({ type: "object", required: ["title", "due", "expect"] });
     expect(JSON.stringify(add?.inputSchema)).toContain('"const":"posthog"');
@@ -59,6 +59,23 @@ describe("MCP tools", () => {
     const closed = await byName("close_followup").call({ id: "photos", note: "Fine" });
     expect(closed.text).toContain("Closed 2026-12-06-photos-still-load");
     expect((await byName("list_due").call({})).text).toBe("Nothing is due (today is 2026-12-06).");
+  });
+
+  it("record_result saves a reading and answers with the pass rule's verdict", async () => {
+    const { byName } = await tools();
+    await byName("add_followup").call({
+      title: "Resizes stay low",
+      due: "today",
+      expect: "Under 50 a day",
+      checks: [{ source: "agent", measure: "Dashboard: resizes per day", pass: "per_day < 50" }],
+    });
+    expect((await byName("run_check").call({ id: "resizes" })).text).toContain("then record check 1 with evidence and: per_day");
+    const bad = await byName("record_result").call({ id: "resizes", values: { per_day: 900 }, evidence: "Dashboard, 6 Dec" });
+    expect(bad.text).toMatch(/^❌ Resizes stay low \(FAIL\)/);
+    const good = await byName("record_result").call({ id: "resizes", check: null, values: { per_day: 12 }, evidence: "Dashboard, 6 Dec" });
+    expect(good.text).toMatch(/^✅ Resizes stay low \(pass\)/);
+    const wrong = await byName("record_result").call({ id: "resizes", values: { perDay: 12 }, evidence: "x" });
+    expect(wrong).toMatchObject({ isError: true });
   });
 
   it("treats null as not set, as agents often send it", async () => {

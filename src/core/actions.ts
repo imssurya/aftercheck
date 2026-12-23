@@ -3,10 +3,11 @@
  */
 import { isMap, isScalar, isSeq } from "yaml";
 import type { Document } from "yaml";
+import { readingSchema, valuesNeeded } from "../sources/agent.js";
 import { getNotifier } from "../notifiers/index.js";
 import type { ClosedFollowup, NotifyResult } from "../notifiers/notifier.js";
 import { addDays, resolveDate } from "./dates.js";
-import { errorMessage } from "./redact.js";
+import { errorMessage, redact } from "./redact.js";
 import { followupSchema, formatIssues, withoutNulls } from "./schema.js";
 import type { Followup } from "./schema.js";
 import { editFollowup, findFollowup, loadFollowups, slugify, writeNewFollowup } from "./store.js";
@@ -43,6 +44,8 @@ export async function addFollowup(store: Store, input: AddInput, today: string):
     throw new InvalidFollowupError([`due: ${errorMessage(error)}`]);
   }
   const checks: unknown[] = (input.checks ?? []).map(sourceFirst);
+  const prefilled = checks.findIndex((check) => typeof check === "object" && check !== null && "results" in check);
+  if (prefilled !== -1) throw new InvalidFollowupError([`checks[${prefilled}].results: Leave this out; readings are recorded once it's measured.`]);
   if (input.checklist && input.checklist.length > 0) checks.push({ source: "manual", items: input.checklist });
   const candidate = {
     title: input.title,
@@ -130,6 +133,55 @@ export async function tickItems(store: Store, ref: string, numbers: readonly num
     if (isSeq(seq)) seq.flow = false;
   });
   return { ...target, data };
+}
+
+export interface ResultInput {
+  /** The check's number, starting at 1. Optional when the follow-up has one agent check. */
+  check?: number;
+  values: Readonly<Record<string, number>>;
+  evidence: string;
+}
+
+function pickAgentCheck(followup: LoadedFollowup, wanted: number | undefined): { index: number; pass: string } {
+  const agentChecks = followup.data.checks.flatMap((check, index) => (check.source === "agent" ? [{ index, pass: check.pass }] : []));
+  const numbers = agentChecks.map((check) => check.index + 1).join(", ");
+  if (agentChecks.length === 0) throw new InvalidFollowupError([`${followup.id} has no agent check to record a reading for.`]);
+  if (wanted === undefined && agentChecks.length > 1) throw new InvalidFollowupError([`check: Say which one: ${numbers}`]);
+  const picked = wanted === undefined ? agentChecks[0] : agentChecks.find((check) => check.index === wanted - 1);
+  if (!picked) throw new InvalidFollowupError([`check: ${wanted} is not an agent check. Agent checks here: ${numbers}`]);
+  return picked;
+}
+
+/** Adds an agent's reading to its check. The pass rule, not the agent, decides what it means. */
+export async function recordResult(
+  store: Store,
+  ref: string,
+  input: ResultInput,
+  now: Date,
+): Promise<{ followup: LoadedFollowup; check: number }> {
+  const target = await getFollowup(store, ref);
+  if (target.data.status === "done") throw new InvalidFollowupError([`${target.id} is done. Reopen it with \`aftercheck snooze\` first.`]);
+  const { index, pass } = pickAgentCheck(target, input.check);
+  const needed = valuesNeeded(pass);
+  const problems = [
+    ...needed.filter((name) => !Number.isFinite(input.values[name])).map((name) => `values.${name}: A number is needed (pass rule: ${pass})`),
+    ...Object.keys(input.values)
+      .filter((name) => !needed.includes(name))
+      .map((name) => `values.${name}: Not in the pass rule (${pass}). Put extra numbers in the evidence.`),
+  ];
+  if (!input.evidence.trim()) problems.push("evidence: Say where the numbers come from");
+  if (problems.length > 0) throw new InvalidFollowupError(problems);
+  const reading = readingSchema.parse({
+    at: now.toISOString().replace(/\.\d{3}Z$/, "Z"),
+    values: input.values,
+    evidence: redact(input.evidence.trim()),
+  });
+  const data = await editFollowup(target.path, (doc) => {
+    const at = ["checks", index, "results"];
+    if (isSeq(doc.getIn(at, true))) doc.addIn(at, doc.createNode(reading));
+    else doc.setIn(at, doc.createNode([reading]));
+  });
+  return { followup: { ...target, data }, check: index + 1 };
 }
 
 export async function snoozeFollowup(

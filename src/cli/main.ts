@@ -7,6 +7,7 @@ import { addCommand } from "./commands/add.js";
 import { hookCommand } from "./commands/hook.js";
 import { initCommand } from "./commands/init.js";
 import { dueCommand, listCommand } from "./commands/list.js";
+import { recordCommand } from "./commands/record.js";
 import { reportCommand, runCommand } from "./commands/run.js";
 import { doneCommand, snoozeCommand } from "./commands/update.js";
 import { sourcesCommand, validateCommand } from "./commands/validate.js";
@@ -24,6 +25,7 @@ Usage: aftercheck <command> [options]
   due [--within <days>]                      what is due today or overdue
   run [id…]                                  run the checks of due (or given) follow-ups
   report [id…] [--notify]                    Markdown report; --notify opens/updates GitHub issues
+  record <id> --value <name>=<n> --evidence <text>  save an agent check's reading
   done <id> [--note <text>] [--item <n>]     close a follow-up, or tick checklist items
   snooze <id> <when>                         move the due date (3d, 1w, 2026-12-20)
   validate                                   check every file against the schema
@@ -37,7 +39,7 @@ Secrets come only from environment variables (aftercheck sources lists them).`;
 
 async function mcpCommand(args: string[], io: CliIo): Promise<number> {
   if (args.includes("--help") || args.includes("-h")) {
-    io.stdout("aftercheck mcp\n\n  Starts the MCP server on stdio. Tools: add_followup, list_due, run_check, close_followup.\n");
+    io.stdout("aftercheck mcp\n\n  Starts the MCP server on stdio. Tools: add_followup, list_due, run_check, record_result, close_followup.\n");
     return 0;
   }
   const server = createMcpServer(
@@ -55,6 +57,7 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   due: dueCommand,
   run: runCommand,
   report: reportCommand,
+  record: recordCommand,
   done: doneCommand,
   close: doneCommand,
   snooze: snoozeCommand,

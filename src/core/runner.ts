@@ -99,10 +99,11 @@ export async function runCheck(
     return { source: check.source, label: check.source, status: "error", summary: `Unknown source "${check.source}"`, values: {}, details: [], links: [] };
   }
   const label = source.label(check);
-  const metric = source.kind === "metric" ? metricSettings(check) : undefined;
-  const windows = computeWindows(loaded.data, loaded.id, metric ?? {}, options.now);
+  const judged = source.kind === "checklist" ? undefined : metricSettings(check);
+  const windowed = source.kind === "metric" || source.kind === "agent";
+  const windows = computeWindows(loaded.data, loaded.id, judged ?? {}, options.now);
   const base = { source: source.name, label, values: {}, details: [], links: [] };
-  if (metric && options.now.getTime() <= windows.anchor.getTime()) {
+  if (judged && options.now.getTime() <= windows.anchor.getTime()) {
     return { ...base, status: "pending", summary: `Waits until the change ships (${windows.anchor.toISOString()})` };
   }
   const env = pickEnv(source, options.env);
@@ -116,9 +117,10 @@ export async function runCheck(
     now: options.now,
     windows,
     secrets,
-    followup: { id: loaded.id, title: loaded.data.title, release: loaded.data.change?.release },
+    followup: { id: loaded.id, title: loaded.data.title, due: loaded.data.due, release: loaded.data.change?.release },
+    checkNumber: loaded.data.checks.indexOf(check) + 1,
   };
-  const window = metric ? windowReport(windows) : undefined;
+  const window = windowed ? windowReport(windows) : undefined;
   try {
     const result = await source.execute(check, context);
     const details = result.details ?? [];
@@ -127,9 +129,9 @@ export async function runCheck(
       .map(([key, value]) => `${key} ${Number.isInteger(value) ? value : value.toFixed(3)}`)
       .join(", ");
     let summary = result.summary ?? valuesText;
-    if (metric && !windows.isComplete) summary += ` (${windowProgress(windows)})`;
-    if (result.status) return { ...base, status: result.status, summary, values: result.values, details, links, window };
-    const expression = metric?.pass ?? source.defaultPass;
+    if (source.kind === "metric" && !windows.isComplete) summary += ` (${windowProgress(windows)})`;
+    const expression = judged?.pass ?? source.defaultPass;
+    if (result.status) return { ...base, status: result.status, summary, values: result.values, expression, details, links, window };
     if (!expression) {
       return { ...base, status: "error", summary: "This check needs a pass: expression", values: result.values, details, links, window };
     }

@@ -17,7 +17,8 @@ export function sourceContext(fetchImpl: typeof fetch, env: Record<string, strin
       plannedEnd: new Date("2026-12-11T00:00:00Z"),
       isComplete: true,
     },
-    followup: { id: "2026-12-04-photos-still-load", title: "Photos still load" },
+    followup: { id: "2026-12-04-photos-still-load", title: "Photos still load", due: "2026-12-11" },
+    checkNumber: 1,
     secrets: Object.values(env).filter((value): value is string => Boolean(value)),
   };
 }

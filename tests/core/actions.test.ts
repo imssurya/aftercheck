@@ -8,9 +8,11 @@ import {
   dueFollowups,
   InvalidFollowupError,
   notifyReports,
+  recordResult,
   snoozeFollowup,
   tickItems,
 } from "../../src/core/actions.js";
+import { runFollowup } from "../../src/core/runner.js";
 import { loadFollowups, resolveStore } from "../../src/core/store.js";
 import type { Store } from "../../src/core/store.js";
 import { fixtureFetch } from "../helpers/fixture-fetch.js";
@@ -128,6 +130,69 @@ describe("updating follow-ups", () => {
     const { followups } = await loadFollowups(target);
     expect(dueFollowups(followups, TODAY).map((item) => item.data.title)).toEqual(["A", "B"]);
     expect(dueFollowups(followups, TODAY, 2).map((item) => item.data.title)).toEqual(["A", "B", "C"]);
+  });
+});
+
+describe("recordResult", () => {
+  const FILE = [
+    "# Ads went to everyone.",
+    "title: Buyers still call",
+    "due: 2026-12-11",
+    "expect: e",
+    "change: { shipped: 2026-12-04 }",
+    "checks:",
+    "  - source: manual",
+    "    items: [Look at the page]",
+    "  - source: agent",
+    "    measure: Contacts per 1,000 opens",
+    "    pass: after >= baseline * 0.9",
+    "",
+  ].join("\n");
+  const DUE = new Date("2026-12-11T09:00:00.123Z");
+  const values = { after: 69, baseline: 68.4 };
+
+  it("appends readings to the file and lets the pass rule decide", async () => {
+    const target = await store({ ".aftercheck/2026-12-04-ads.yml": FILE });
+    const options = { fetch: fixtureFetch([]).fetch, env: {}, now: DUE };
+    const good = await recordResult(target, "ads", { values, evidence: "Admin panel, 4–11 Dec" }, DUE);
+    expect(good.check).toBe(2);
+    expect((await runFollowup(good.followup, options)).checks[1]).toMatchObject({ status: "pass", expression: "after >= baseline * 0.9" });
+
+    const bad = await recordResult(target, "ads", { check: 2, values: { after: 40, baseline: 68.4 }, evidence: "Again" }, DUE);
+    expect(await runFollowup(bad.followup, options)).toMatchObject({ status: "fail" });
+
+    const text = await readFile(bad.followup.path, "utf8");
+    expect(text).toMatch(/^# Ads went to everyone\./);
+    expect(text).toContain("at: 2026-12-11T09:00:00Z");
+    expect(text.match(/evidence:/g)).toHaveLength(2);
+  });
+
+  it("refuses readings that don't fit the pass rule, or have no evidence", async () => {
+    const target = await store({ ".aftercheck/2026-12-04-ads.yml": FILE });
+    const record = (input: Parameters<typeof recordResult>[2]): Promise<unknown> => recordResult(target, "ads", input, DUE);
+    await expect(record({ values: { after: 69 }, evidence: "x" })).rejects.toThrow("values.baseline: A number is needed");
+    await expect(record({ values: { ...values, users: 3 }, evidence: "x" })).rejects.toThrow("values.users: Not in the pass rule");
+    await expect(record({ values, evidence: " " })).rejects.toThrow("evidence: Say where the numbers come from");
+    await expect(record({ check: 1, values, evidence: "x" })).rejects.toThrow("1 is not an agent check. Agent checks here: 2");
+    expect(await readFile(`${target.dir}/2026-12-04-ads.yml`, "utf8")).toBe(FILE);
+  });
+
+  it("refuses done follow-ups, ambiguous checks and readings slipped in through add", async () => {
+    const agentCheck = { source: "agent", measure: "m", pass: "n < 1" };
+    const target = await store({ ".aftercheck/2026-12-04-ads.yml": `${FILE}status: done\n` });
+    await expect(recordResult(target, "ads", { values, evidence: "x" }, DUE)).rejects.toThrow("is done");
+    const two = await addFollowup(target, { title: "Two", due: "1d", expect: "e", checks: [agentCheck, agentCheck] }, TODAY);
+    await expect(recordResult(target, two.id, { values: { n: 0 }, evidence: "x" }, DUE)).rejects.toThrow("Say which one: 1, 2");
+    const results = [{ at: "2026-12-11T09:00:00Z", values: { n: 0 }, evidence: "x" }];
+    await expect(addFollowup(target, { title: "Slipped", due: "1d", expect: "e", checks: [{ ...agentCheck, results }] }, TODAY)).rejects.toThrow(
+      "checks[0].results: Leave this out",
+    );
+  });
+
+  it("keeps tokens out of the evidence", async () => {
+    const target = await store({ ".aftercheck/2026-12-04-ads.yml": FILE });
+    const saved = await recordResult(target, "ads", { values, evidence: "curl -H 'Bearer abcdefgh12345678'" }, DUE);
+    expect(await readFile(saved.followup.path, "utf8")).not.toContain("abcdefgh12345678");
   });
 });
 

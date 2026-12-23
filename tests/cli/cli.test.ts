@@ -168,7 +168,7 @@ describe("cli", () => {
     expect(sources.stdout).toContain("SENTRY_AUTH_TOKEN (required, secret)");
     expect(sources.stdout).toContain("github-issue");
     const json = JSON.parse((await runCli(["sources", "--json"], { cwd: repo })).stdout);
-    expect(json.sources.map((source: { name: string }) => source.name)).toEqual(["manual", "posthog", "sentry", "github"]);
+    expect(json.sources.map((source: { name: string }) => source.name)).toEqual(["agent", "manual", "posthog", "sentry", "github"]);
   });
 
   it("init sets up the agents it finds, keeps other settings, and is safe to re-run", async () => {
@@ -249,5 +249,15 @@ describe("cli", () => {
       const result = await runCli(["hook", "session-start"], { cwd: broken, now: NOW });
       expect(result.code).toBe(0);
     });
+  });
+
+  it("records an agent check's reading from flags", async () => {
+    const file = "title: Calls\ndue: 2026-12-06\nexpect: e\nchecks:\n  - source: agent\n    measure: Calls\n    pass: rate >= 15%\n";
+    const repo = await tempRepo({ ".aftercheck/2026-12-01-calls.yml": file });
+    const ok = await runCli(["record", "calls", "--value", "rate=18%", "--evidence", "Dashboard, week 1"], { cwd: repo, now: NOW });
+    expect(ok.stdout).toContain("✅ Calls: rate 0.18 (measured 2026-12-06)");
+    expect(ok.stdout).toContain("Commit .aftercheck/2026-12-01-calls.yml");
+    expect(await runCli(["record", "calls", "--value", "rate=lots", "--evidence", "x"], { cwd: repo, now: NOW })).toMatchObject({ code: 2 });
+    expect((await runCli(["record", "calls", "--value", "rate=1"], { cwd: repo, now: NOW })).stderr).toContain("Say where the numbers come from");
   });
 });
