@@ -10,7 +10,7 @@ import { agentsHere, isConnected, pluginCommands, releaseOf } from "../../setup/
 import { applySetup, planUserSetup } from "../../setup/setup.js";
 import type { SetupPlan } from "../../setup/setup.js";
 import { parseCommandArgs } from "../args.js";
-import { createContext, packageVersion, relativePath } from "../context.js";
+import { createContext, hookCommandLine, packageVersion, relativePath } from "../context.js";
 import type { CliIo, CommandContext } from "../context.js";
 import { printWaiting, readText } from "../waiting.js";
 import { guardScript, printChanges, turnOnPrivate } from "./init.js";
@@ -45,8 +45,8 @@ interface StartPlan {
 }
 
 async function planStart(context: CommandContext, agents: AgentSetup[]): Promise<StartPlan> {
-  const { cli, marketplace } = releaseOf(packageVersion());
-  const files = await planUserSetup(agents, { hooks: true, mcp: true, cli, guardScript: await guardScript() }, context.io.env);
+  const { marketplace } = releaseOf(packageVersion());
+  const files = await planUserSetup(agents, { hooks: true, mcp: true, cli: hookCommandLine(context.io), guardScript: await guardScript() }, context.io.env);
   return { agents, files, claude: agents.some(({ id }) => id === "claude") ? pluginCommands(marketplace) : [] };
 }
 

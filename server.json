@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.imssurya/aftercheck",
   "title": "aftercheck",
-  "description": "Agent follow-ups for shipped changes: record a check in the repo, get reminded when due, run it.",
+  "description": "See everything your agents left for you, across every project.",
   "version": "0.4.0",
   "repository": {
     "url": "https://github.com/imssurya/aftercheck",

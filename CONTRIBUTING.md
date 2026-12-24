@@ -53,7 +53,7 @@ numbers it returns, and turns any error into a redacted "error" result.
 6. **Register it** in `src/sources/index.ts`: add it to `SOURCES` and to `checkSchema`.
 7. **Test it:** copy `tests/sources/template.test.ts`, and put recorded responses in `tests/fixtures/<name>/`.
 8. Run `npm run check`. The build regenerates `schema/followup.schema.json`; commit it.
-9. Add a row to the sources table in the README.
+9. Add a row to the sources table in `docs/follow-ups.md`.
 
 ### Fixtures
 
@@ -74,7 +74,7 @@ neighbours so the shape stays realistic. If you write a fixture from the API doc
 3. It must be safe to run every day: the GitHub Action calls it daily while a follow-up is due. If the service can
    edit or find an earlier message (like GitHub issues), update it instead of posting again. If it can't, post.
 4. Optional: `close(followup, context)` tidies up once the follow-up is done.
-5. Register it in `src/notifiers/index.ts`, copy `tests/notifiers/template.test.ts`, and add a README row.
+5. Register it in `src/notifiers/index.ts`, copy `tests/notifiers/template.test.ts`, and add a row in `docs/follow-ups.md`.
 
 ## Code style
 

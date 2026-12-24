@@ -1,6 +1,6 @@
 {
   "name": "aftercheck",
-  "description": "aftercheck: agent follow-ups for shipped changes, kept in the repo and actually checked.",
+  "description": "aftercheck: see everything your agents left for you, across every project.",
   "owner": {
     "name": "Suryaprakash"
   },
@@ -8,7 +8,7 @@
     {
       "name": "aftercheck",
       "source": "./claude-plugin",
-      "description": "Agent follow-ups for shipped changes, kept in the repo: due follow-ups at session start, plus MCP tools to record, run and close them."
+      "description": "See everything your agents left for you, across every project. Keeps what a chat leaves for you, tells the next one, and brings checks back on their day."
     }
   ]
 }

@@ -36,15 +36,15 @@ async function homeWith(files: Record<string, string> = {}, answer: Partial<Retu
   const home = await tempFolder({ ".claude/projects/-work-shop/s1.jsonl": CHAT, "bin/claude": "", "bin/claude.exe": "", ...files });
   await chmod(path.join(home, "bin", "claude"), 0o755);
   const ran: string[] = [];
-  const installed = new Set<string>();
+  const plugins = new Set<string>();
   const run: RunProgram = (program, args) => {
     expect(path.basename(program)).toMatch(/^claude(?:\.exe)?$/);
     const [, command, id = ""] = args;
-    if (command === "list") return { ok: true, stdout: JSON.stringify([...installed].map((name) => ({ id: name, scope: "user" }))), stderr: "" };
+    if (command === "list") return { ok: true, stdout: JSON.stringify([...plugins].map((name) => ({ id: name, scope: "user" }))), stderr: "" };
     ran.push(args.join(" "));
     const ok = answer.ok ?? true;
-    if (ok && command === "install") installed.add(id);
-    if (ok && command === "uninstall") installed.delete(id);
+    if (ok && command === "install") plugins.add(id);
+    if (ok && command === "uninstall") plugins.delete(id);
     return { ok, stdout: "", stderr: "", ...answer };
   };
   const env = { HOME: home, PATH: path.join(home, "bin"), NO_COLOR: "1" };
@@ -52,8 +52,8 @@ async function homeWith(files: Record<string, string> = {}, answer: Partial<Retu
 }
 
 /** Claude Code's own note of what's installed. */
-function installedAt(installPath: string): string {
-  return JSON.stringify({ version: 2, plugins: { "aftercheck@my-copy": [{ scope: "user", installPath }] } });
+function installed(id: string): string {
+  return JSON.stringify({ version: 2, plugins: { [id]: [{ scope: "user", installPath: "/x" }] } });
 }
 
 /** Answers questions in order, and remembers them. */
@@ -117,14 +117,13 @@ describe("npx aftercheck", () => {
   });
 
   it("leaves agents alone that have it, and says which one is new", async () => {
-    const plugin = { "plugin/hooks/hooks.json": "{}" };
-    const { home, cli, ran } = await homeWith(plugin);
+    const { home, cli, ran } = await homeWith();
     await mkdir(path.join(home, ".claude/plugins"));
     const file = path.join(home, ".claude/plugins/installed_plugins.json");
-    // The small version from Claude's own directory has no hooks, so it can't keep the list.
-    await writeFile(file, installedAt(path.join(home, "nothing")));
+    // The small one from Claude's own directory has no hooks, so it can't keep the list.
+    await writeFile(file, installed("aftercheck-follow-ups@anthropic-plugin-directory"));
     expect((await cli([], answers("n"))).stdout).toContain("It adds aftercheck to Claude Code.");
-    await writeFile(file, installedAt(path.join(home, "plugin")));
+    await writeFile(file, installed("aftercheck@my-copy"));
     const run = await cli([], answers("y"));
     expect(run.stdout).toContain("Claude Code already has aftercheck, so this only makes your list.");
     expect(ran).toEqual([]);

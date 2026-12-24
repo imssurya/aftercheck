@@ -29,6 +29,7 @@
   (`--yes` sets it up without asking). After that, `npx aftercheck` is your list.
 - **One command to leave: `npx aftercheck remove`.** It takes all of that out again and gives your settings files back as they were.
   Your list stays unless you say `--with-list`.
+- **A README you can finish**, with the rest in [`docs/`](docs).
 - **`help` shows the 7 everyday commands**, `help --all` every command. `init` in a repo without agent files sets up the agents
   on your computer.
 - **`scan` is one list of what your past chats left behind**: things agents left for you, checks they put off, and work that was

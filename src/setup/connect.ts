@@ -22,12 +22,16 @@ export type RunProgram = (program: string, args: readonly string[]) => ProgramRe
 /** The ones `npx aftercheck` offers to connect. Gemini CLI is being replaced, so it's only set up when someone asks. */
 const OFFERED = new Set(["claude", "codex", "antigravity"]);
 
+export function isPrerelease(version: string): boolean {
+  return version.includes("-");
+}
+
 const PLUGIN = "aftercheck@aftercheck";
 const REPO = "imssurya/aftercheck";
 
 /** How hooks start this version, and where its plugin is. A beta has to say which one it is: "0" means the newest release. */
 export function releaseOf(version: string): { cli: string; marketplace: string } {
-  const isBeta = version.includes("-");
+  const isBeta = isPrerelease(version);
   return {
     cli: `npx --yes aftercheck@${isBeta ? version : version.split(".")[0]}`,
     marketplace: isBeta ? `${REPO}#v${version}` : REPO,
@@ -56,20 +60,18 @@ function read(file: string): string {
   }
 }
 
-const installedSchema = z.object({ plugins: z.record(z.string(), z.array(z.looseObject({ scope: z.string().optional(), installPath: z.string().optional() }))) });
+const installedSchema = z.object({ plugins: z.record(z.string(), z.array(z.looseObject({ scope: z.string().optional() }))) });
 
 /**
- * Has Claude Code got the plugin, for every project? Its small version, from Claude's own directory, has no hooks, so
- * that one doesn't count. When this can't be read it says no, and installing the plugin again changes nothing.
+ * Has Claude Code got the plugin, for every project? The small one from Claude's own directory (aftercheck-follow-ups) has
+ * no hooks, so it doesn't count. When this can't be read it says no, and installing the plugin again changes nothing.
  */
 function hasPlugin(env: Env): boolean {
   const folder = claudeFolder(env);
   if (!folder) return false;
   try {
     const { plugins } = installedSchema.parse(JSON.parse(read(path.join(folder, "plugins", "installed_plugins.json"))));
-    return Object.entries(plugins).some(
-      ([id, copies]) => id.startsWith("aftercheck@") && copies.some(({ scope, installPath }) => scope === "user" && installPath !== undefined && existsSync(path.join(installPath, "hooks", "hooks.json"))),
-    );
+    return Object.entries(plugins).some(([id, copies]) => id.startsWith("aftercheck@") && copies.some(({ scope }) => scope === "user"));
   } catch {
     return false;
   }
@@ -91,11 +93,11 @@ export function pluginCommands(marketplace: string): string[][] {
 
 const listSchema = z.array(z.looseObject({ id: z.string(), scope: z.string().optional() }));
 
-/** Every aftercheck plugin in Claude Code's own settings: ours, the small one, or a test copy. */
+/** Every aftercheck plugin in Claude Code's own settings: this one, the small one, or a test copy. */
 export function installedPlugins(program: string, run: RunProgram): string[] {
   try {
     const plugins = listSchema.parse(JSON.parse(run(program, ["plugin", "list", "--json"]).stdout));
-    return plugins.filter(({ id, scope }) => /^aftercheck@[\w.-]+$/.test(id) && (scope ?? "user") === "user").map(({ id }) => id);
+    return plugins.filter(({ id, scope }) => /^aftercheck(?:-follow-ups)?@[\w.-]+$/.test(id) && (scope ?? "user") === "user").map(({ id }) => id);
   } catch {
     return [];
   }

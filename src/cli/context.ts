@@ -5,6 +5,7 @@ import { rememberRepo } from "../core/projects.js";
 import { loadFollowups, resolveStore } from "../core/store.js";
 import type { LoadResult, Store } from "../core/store.js";
 import { homeOf } from "../guard/stop-guard.js";
+import { isPrerelease, releaseOf } from "../setup/connect.js";
 import type { RunProgram } from "../setup/connect.js";
 
 /** Everything a command touches from the outside world, so tests can fake it. */
@@ -68,7 +69,13 @@ export function cliCommand(io: CliIo): string {
   if (script && /[\\/]dist[\\/]cli\.js$/.test(script) && !/[\\/]node_modules[\\/]/.test(script)) {
     return `node ${path.resolve(script)}`;
   }
-  return "npx aftercheck";
+  return isPrerelease(packageVersion()) ? "npx aftercheck@next" : "npx aftercheck";
+}
+
+/** How hooks and tools should start us: a checkout starts itself, else npx fetches this release. */
+export function hookCommandLine(io: CliIo): string {
+  const cli = cliCommand(io);
+  return cli.startsWith("npx ") ? releaseOf(packageVersion()).cli : cli;
 }
 
 export async function createContext(

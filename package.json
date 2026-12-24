@@ -1,7 +1,7 @@
 {
   "name": "aftercheck",
   "version": "0.4.0",
-  "description": "Agent follow-ups for shipped changes: record \"check this metric in 5 days\" in the repo, get reminded when it's due, and let any agent run the check. For Claude Code, Codex, Gemini CLI, Antigravity and more.",
+  "description": "See everything your agents left for you, across every project. What they asked, what they told you to test, checks they put off, and work never pushed. For Claude Code, Codex, Antigravity and more.",
   "keywords": [
     "agent-followup",
     "agent-follow-up",
