@@ -1,25 +1,33 @@
 /**
- * The follow-up guard: a Claude Code Stop hook.
+ * The follow-up guard: a hook for the end of an agent's turn (Claude Code, Codex, Gemini CLI, Antigravity).
  *
- * When Claude ends a turn by telling the user to check something later ("watch the
+ * When the agent ends a turn by telling the user to check something later ("watch the
  * error rate for a few days") and no follow-up was recorded in that turn, it stops the
- * turn once and asks Claude to record one with aftercheck.
+ * turn once and asks the agent to record one with aftercheck.
  *
  * This file must stay dependency-free (node: built-ins only, no imports from the rest
  * of src/): `npm run build` copies its compiled JS into the Claude Code plugin as
  * claude-plugin/scripts/stop-guard.mjs, which runs at the end of every turn (~50 ms).
+ * `aftercheck init` copies the same file next to the other agents' hooks.
  */
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** The fields of Claude Code's Stop hook input that the guard reads. */
+/** The agents whose hooks we answer, as `--format` names them. */
+export const HOOK_FORMATS = ["claude", "codex", "gemini", "antigravity"] as const;
+export type HookFormat = (typeof HOOK_FORMATS)[number];
+
+/** What the guard reads from the hook's input. The names are Claude Code's; `parseInput` maps the other agents' to them. */
 export interface StopHookInput {
   stop_hook_active?: boolean;
   last_assistant_message?: string;
   transcript_path?: string;
   cwd?: string;
+  /** Why this turn isn't one to look at: it was cut short, or its answer goes to another agent. */
+  skip?: string;
 }
 
 export interface GuardPass {
@@ -299,8 +307,75 @@ export interface TurnSummary {
   lastText?: string;
 }
 
-/** Reads the current turn (after the last prompt) from a Claude Code transcript (JSONL). */
-export function readTurn(transcript: string): TurnSummary {
+/** What one line of a Codex, Gemini CLI or Antigravity session file says. Most lines say nothing we need. */
+export interface TurnEvent {
+  /** A prompt, which starts a turn: when it was sent. */
+  prompt?: string;
+  /** The folder the agent works in. */
+  cwd?: string;
+  /** Something the agent told the user. */
+  text?: string;
+  /** Tool calls, as JSON. */
+  calls?: string;
+}
+
+function stringOf(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/** Message content is a string or a list of parts, some of them text. */
+function textOf(content: unknown): string {
+  return Array.isArray(content) ? content.map((part) => (isRecord(part) ? stringOf(part.text) : "")).join("") : stringOf(content);
+}
+
+function codexEvent({ type: kind, timestamp, payload }: Json): TurnEvent {
+  if (!isRecord(payload)) return {};
+  const type = stringOf(payload.type);
+  if (kind === "session_meta" || kind === "turn_context") return { cwd: stringOf(payload.cwd) };
+  if (kind === "event_msg") return type === "task_started" || type === "turn_started" ? { prompt: stringOf(timestamp) } : {};
+  if (kind !== "response_item") return {};
+  if (type === "message") return payload.role === "assistant" ? { text: textOf(payload.content) } : {};
+  return type.endsWith("_call") ? { calls: JSON.stringify(payload) } : {};
+}
+
+function geminiEvent({ type, timestamp, content, toolCalls }: Json): TurnEvent {
+  if (type === "user") return { prompt: stringOf(timestamp) };
+  if (type !== "gemini") return {};
+  const calls = Array.isArray(toolCalls) ? toolCalls.filter(isRecord).map(({ name, args }) => ({ name, args })) : [];
+  return { text: textOf(content), calls: JSON.stringify(calls) };
+}
+
+function antigravityEvent({ type, created_at: at, content, tool_calls: calls }: Json): TurnEvent {
+  if (type === "USER_INPUT") return { prompt: stringOf(at) };
+  return type === "PLANNER_RESPONSE" ? { text: textOf(content), calls: JSON.stringify(calls ?? []) } : {};
+}
+
+export const TURN_EVENTS = { codex: codexEvent, gemini: geminiEvent, antigravity: antigravityEvent } as const;
+
+/** Do these tool calls record a follow-up? Each agent names its tools differently, so this looks for the words. */
+export function callsRecordFollowup(calls: string): boolean {
+  if (calls.includes("aftercheck") && calls.includes("add_followup")) return true;
+  return /\baftercheck(?:@[^\s"\\]+)?\s+add\b|cli\.js\s+add\b/.test(calls);
+}
+
+function dateOf(text: string): Date | undefined {
+  const date = new Date(text);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+function lastTurn(entries: readonly Json[], eventOf: (entry: Json) => TurnEvent): TurnSummary {
+  let turn: TurnSummary = { recorded: false, scheduled: false };
+  for (const entry of entries) {
+    const { prompt, text, calls } = eventOf(entry);
+    if (prompt !== undefined) turn = { startedAt: dateOf(prompt), recorded: false, scheduled: false };
+    if (text) turn.lastText = text;
+    if (calls && callsRecordFollowup(calls)) turn.recorded = true;
+  }
+  return turn;
+}
+
+/** Reads the current turn (after the last prompt) from an agent's session file (JSONL). */
+export function readTurn(transcript: string, format: HookFormat = "claude"): TurnSummary {
   const entries: Json[] = [];
   for (const line of transcript.split("\n")) {
     if (!line.trim()) continue;
@@ -308,9 +383,10 @@ export function readTurn(transcript: string): TurnSummary {
       const parsed: unknown = JSON.parse(line);
       if (isRecord(parsed)) entries.push(parsed);
     } catch {
-      // A partly written last line is normal while Claude Code is still writing.
+      // A partly written last line is normal while the agent is still writing.
     }
   }
+  if (format !== "claude") return lastTurn(entries, TURN_EVENTS[format]);
   let start = -1;
   entries.forEach((entry, index) => {
     if (isPrompt(entry)) start = index;
@@ -457,6 +533,11 @@ export function mayBeDue(env: Env, now: Date): boolean {
   });
 }
 
+/** Whether a session in this folder may need a reminder: it has its own follow-ups, or a private one may be due. */
+export function shouldRemind(cwd: string, env: Env, now: Date): boolean {
+  return followupPlace(cwd, env)?.isPrivate === false || mayBeDue(env, now);
+}
+
 /** Repos with their own `.aftercheck/` that aftercheck has seen on this machine, kept in the private store. */
 export function knownRepos(env: Env): string[] {
   const home = privateHome(env);
@@ -484,17 +565,21 @@ const FALLBACK_WINDOW_MS = 15 * 60 * 1000;
 export function stopGuard(
   input: StopHookInput,
   env: Env,
-  options: { cwd: string; now: Date },
+  options: { cwd: string; now: Date; format?: HookFormat },
 ): GuardDecision {
+  const format = options.format ?? "claude";
+  if (input.skip) return { block: false, why: input.skip };
   if (input.stop_hook_active === true) return { block: false, why: "Claude is already continuing after a stop hook" };
   if ((env.AFTERCHECK_GUARD ?? "").toLowerCase() === "off") return { block: false, why: "AFTERCHECK_GUARD=off" };
-  const dir = followupPlace(env.CLAUDE_PROJECT_DIR ?? input.cwd ?? options.cwd, env)?.dir;
+  // Another agent started from inside Claude Code inherits its variables, but not its project.
+  const project = format === "claude" ? env.CLAUDE_PROJECT_DIR : undefined;
+  const dir = followupPlace(project ?? input.cwd ?? options.cwd, env)?.dir;
   if (!dir) return { block: false, why: "this project has no .aftercheck/ folder" };
 
   let turn: TurnSummary = { recorded: false, scheduled: false };
   if (input.transcript_path) {
     try {
-      turn = readTurn(readFileSync(input.transcript_path, "utf8"));
+      turn = readTurn(readFileSync(input.transcript_path, "utf8"), format);
     } catch {
       // No transcript: rely on the message and the folder.
     }
@@ -518,14 +603,26 @@ export function stopGuard(
   };
 }
 
-/** The hook's stdout for a decision: block JSON, or nothing. */
-export function hookOutput(decision: GuardDecision): string {
+/** Each agent's word for "don't stop yet". */
+const KEEP_GOING: Record<HookFormat, string> = { claude: "block", codex: "block", gemini: "deny", antigravity: "continue" };
+
+/** The hook's stdout for a decision: JSON that keeps the agent going, or nothing. */
+export function hookOutput(decision: GuardDecision, format: HookFormat = "claude"): string {
   if (!decision.block) return "";
+  const systemMessage = `aftercheck: asked ${format === "claude" ? "Claude" : "the agent"} to record the follow-up it mentioned`;
   return `${JSON.stringify({
-    decision: "block",
+    decision: KEEP_GOING[format],
     reason: decision.reason,
-    systemMessage: "aftercheck: asked Claude to record the follow-up it mentioned",
+    // Antigravity has no message for the person here.
+    ...(format === "antigravity" ? {} : { systemMessage }),
   })}\n`;
+}
+
+/** Antigravity's Stop hook also runs for subagents and for turns that were cancelled or failed. */
+function skipReason(input: Json): string | undefined {
+  const { terminationReason: reason, conversationId, rootConversationId } = input;
+  if (typeof reason === "string" && reason !== "NO_TOOL_CALL") return `the turn was cut short (${reason})`;
+  return typeof rootConversationId === "string" && rootConversationId !== conversationId ? "a subagent's turn" : undefined;
 }
 
 export function parseInput(raw: string): StopHookInput {
@@ -537,23 +634,45 @@ export function parseInput(raw: string): StopHookInput {
   }
   if (!isRecord(parsed)) return {};
   const text = (key: string): string | undefined => (typeof parsed[key] === "string" ? parsed[key] : undefined);
+  const folders: unknown[] = Array.isArray(parsed.workspacePaths) ? parsed.workspacePaths : [];
   return {
-    stop_hook_active: parsed.stop_hook_active === true,
-    last_assistant_message: text("last_assistant_message"),
-    transcript_path: text("transcript_path"),
-    cwd: text("cwd"),
+    stop_hook_active: parsed.stop_hook_active === true || parsed.continuationActive === true,
+    last_assistant_message: text("last_assistant_message") ?? text("prompt_response"),
+    transcript_path: text("transcript_path") ?? text("transcriptPath"),
+    cwd: text("cwd") || folders.find((folder): folder is string => typeof folder === "string"),
+    skip: skipReason(parsed),
   };
 }
 
-async function main(): Promise<void> {
+/**
+ * `session-start --format codex npx --yes aftercheck@0`: the start hook in someone's own agent settings. It runs in every
+ * folder, so it starts aftercheck itself (about a second through npx) only when there may be something to say.
+ */
+function startSession(raw: string, format: HookFormat, [command, ...cli]: readonly string[]): void {
+  const cwd = parseInput(raw).cwd ?? process.cwd();
+  if (command === undefined || !shouldRemind(cwd, process.env, new Date())) return;
+  spawnSync(command, [...cli, "hook", "session-start", "--format", format], {
+    input: raw,
+    stdio: ["pipe", "inherit", "ignore"],
+    timeout: 25_000,
+    // npx is a .cmd file on Windows, which Node can only start through a shell.
+    shell: process.platform === "win32",
+  });
+}
+
+async function main(args: readonly string[]): Promise<void> {
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+  const raw = Buffer.concat(chunks).toString("utf8");
+  const flag = args.indexOf("--format");
+  const format = HOOK_FORMATS.find((known) => flag !== -1 && known === args[flag + 1]) ?? "claude";
   try {
-    const decision = stopGuard(parseInput(Buffer.concat(chunks).toString("utf8")), process.env, {
-      cwd: process.cwd(),
-      now: new Date(),
-    });
-    process.stdout.write(hookOutput(decision));
+    if (args[0] === "session-start") {
+      startSession(raw, format, args.slice(flag + 2));
+      return;
+    }
+    const decision = stopGuard(parseInput(raw), process.env, { cwd: process.cwd(), now: new Date(), format });
+    process.stdout.write(hookOutput(decision, format));
   } catch {
     // Never break someone's session.
   }
@@ -570,5 +689,5 @@ export function isEntryPoint(scriptArg: string | undefined, moduleUrl: string): 
 }
 
 if (isEntryPoint(process.argv[1], import.meta.url)) {
-  await main();
+  await main(process.argv.slice(2));
 }

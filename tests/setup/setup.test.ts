@@ -3,10 +3,10 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { AGENTS, detectAgents } from "../../src/setup/agents.js";
 import type { AgentId } from "../../src/setup/agents.js";
-import { applySetup, planSetup } from "../../src/setup/setup.js";
+import { applySetup, planSetup, planUserSetup } from "../../src/setup/setup.js";
 import type { SetupOptions } from "../../src/setup/setup.js";
 import { mergeHooks, mergeJsonServer, mergeSnippet, mergeTomlServer, SetupError } from "../../src/setup/writers.js";
-import { tempRepo } from "../helpers/temp.js";
+import { tempFolder, tempRepo } from "../helpers/temp.js";
 
 const SNIPPET = "<!-- aftercheck:start -->\n## Follow-ups\n<!-- aftercheck:end -->\n";
 const OPTIONS: SetupOptions = {
@@ -85,7 +85,33 @@ describe("planSetup", () => {
   it("Gemini CLI: GEMINI.md and its settings, keeping other settings", async () => {
     const { repo, files } = await setUp({ ".gemini/settings.json": '{ "theme": "dark" }' });
     expect(files).toContain("GEMINI.md");
-    expect(await json(repo, ".gemini/settings.json")).toEqual({ theme: "dark", mcpServers: { aftercheck: MCP_SERVER } });
+    expect(await json(repo, ".gemini/settings.json")).toMatchObject({ theme: "dark", mcpServers: { aftercheck: MCP_SERVER } });
+  });
+
+  it.each([
+    ["codex", ".codex/hooks.json", "Stop", 1],
+    ["gemini", ".gemini/settings.json", "AfterAgent", 1000],
+    ["antigravity", ".agents/hooks.json", "Stop", 1],
+  ] as const)("%s: both hooks in %s, and a second run changes nothing", async (agent, file, stop, second) => {
+    const options = { agents: [agent] };
+    const { repo, files } = await setUp({}, options);
+    const guard = path.join(path.dirname(file), "hooks/aftercheck-guard.mjs");
+    expect(files).toEqual(expect.arrayContaining([guard, file]));
+    const start = expect.objectContaining({ type: "command", timeout: 30 * second, command: expect.stringContaining(`npx --yes aftercheck@0 hook session-start --format ${agent}`) });
+    const end = expect.objectContaining({ type: "command", timeout: 10 * second, command: expect.stringContaining(`node ${guard} --format ${agent}`) });
+    // Antigravity names each set of hooks, and lists them without groups.
+    const expected =
+      agent === "antigravity"
+        ? { aftercheck: { SessionStart: [start], [stop]: [end] } }
+        : { hooks: { SessionStart: [{ hooks: [start] }], [stop]: [{ hooks: [end] }] } };
+    expect(await json(repo, file)).toMatchObject(expected);
+    const again = await planSetup(repo, { ...OPTIONS, ...options });
+    expect(new Set(again.changes.filter((item) => item.action !== "skip").map((item) => item.action))).toEqual(new Set(["unchanged"]));
+  });
+
+  it("Cursor, Copilot and Devin get no hooks yet", async () => {
+    const { files } = await setUp({}, { agents: ["cursor", "copilot", "devin"] });
+    expect(files.filter((file) => file.includes("hooks"))).toEqual([]);
   });
 
   it("Codex: a TOML table in .codex/config.toml, plus a trust note", async () => {
@@ -119,6 +145,40 @@ describe("planSetup", () => {
     const chosen = await planSetup(await tempRepo(), { ...OPTIONS, agents: ["cursor"] });
     expect(chosen.detected).toBe(false);
     expect(chosen.changes.map((item) => item.file)).toContain(".cursor/mcp.json");
+  });
+});
+
+describe("planUserSetup", () => {
+  const agents = AGENTS.filter((agent) => agent.user);
+
+  it("adds hooks and the MCP server to each agent's own settings, once, and keeps what's there", async () => {
+    const home = await tempFolder({ ".gemini/settings.json": '{ "theme": "dark" }', ".codex/config.toml": 'model = "o5"\n' });
+    const plan = await planUserSetup(agents, OPTIONS, { HOME: home });
+    await applySetup(home, plan);
+    expect(plan.changes.map((item) => path.relative(home, item.file))).toEqual([
+      ".codex/hooks/aftercheck-guard.mjs",
+      ".codex/hooks.json",
+      ".codex/config.toml",
+      ".gemini/hooks/aftercheck-guard.mjs",
+      ".gemini/settings.json",
+      ".gemini/settings.json",
+      ".gemini/config/hooks/aftercheck-guard.mjs",
+      ".gemini/config/hooks.json",
+      ".gemini/config/mcp_config.json",
+    ]);
+    const gemini = await json(home, ".gemini/settings.json");
+    expect(gemini).toMatchObject({ theme: "dark", mcpServers: { aftercheck: MCP_SERVER } });
+    expect(JSON.stringify(gemini.hooks)).toContain(`node \\"${home}/.gemini/hooks/aftercheck-guard.mjs\\" session-start --format gemini npx --yes aftercheck@0`);
+    expect(await readFile(path.join(home, ".codex/config.toml"), "utf8")).toMatch(/^model = "o5"\n\n\[mcp_servers\.aftercheck\]/);
+    expect(plan.notes.join(" ")).toContain("/hooks");
+    const again = await planUserSetup(agents, OPTIONS, { HOME: home });
+    expect(new Set(again.changes.map((item) => item.action))).toEqual(new Set(["unchanged"]));
+  });
+
+  it("follows CODEX_HOME and GEMINI_CLI_HOME, and needs a home folder otherwise", async () => {
+    const plan = await planUserSetup(agents.slice(0, 2), OPTIONS, { CODEX_HOME: "/x/codex", GEMINI_CLI_HOME: "/y" });
+    expect(plan.changes.map((item) => item.file)).toEqual(expect.arrayContaining(["/x/codex/hooks.json", "/y/.gemini/settings.json"]));
+    await expect(planUserSetup(agents, OPTIONS, {})).rejects.toThrow("home folder");
   });
 });
 

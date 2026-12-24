@@ -27,12 +27,11 @@ await write(
 // It runs aftercheck (pinned to ${version}) only in projects with their own .aftercheck/ folder, or when
 // something in the private store may be due, so other sessions pay nothing. It never fails the session.
 import { spawnSync } from "node:child_process";
-import { followupPlace, mayBeDue } from "./stop-guard.mjs";
+import { shouldRemind } from "./stop-guard.mjs";
 
 function shouldRun() {
   try {
-    const place = followupPlace(process.env.CLAUDE_PROJECT_DIR || process.cwd(), process.env);
-    return place?.isPrivate === false || mayBeDue(process.env, new Date());
+    return shouldRemind(process.env.CLAUDE_PROJECT_DIR || process.cwd(), process.env, new Date());
   } catch {
     return false;
   }

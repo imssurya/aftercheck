@@ -54,12 +54,13 @@ function serialize(value: JsonObject): string {
 export interface HookSpec {
   event: string;
   command: string;
+  /** In the agent's own unit: seconds, or milliseconds for Gemini CLI. */
   timeout: number;
   /** Text that identifies our hook, so a second run doesn't add it again. */
   marker: string;
 }
 
-/** Adds command hooks to a Claude Code settings file, skipping events that already have ours. */
+/** Adds command hooks to a file in Claude Code's shape (Codex and Gemini CLI share it), skipping events that already have ours. */
 export function mergeHooks(existing: string | undefined, hooks: readonly HookSpec[], file: string): Merged {
   const settings = parseObject(existing, file);
   const allHooks: JsonObject = isObject(settings.hooks) ? { ...settings.hooks } : {};
@@ -74,6 +75,14 @@ export function mergeHooks(existing: string | undefined, hooks: readonly HookSpe
   }
   if (!changed) return { text: existing ?? "", changed: false };
   return { text: serialize({ ...settings, hooks: allHooks }), changed: true };
+}
+
+/** Adds command hooks under one name, as Antigravity wants them, unless that name is there. */
+export function mergeNamedHooks(existing: string | undefined, name: string, hooks: readonly HookSpec[], file: string): Merged {
+  const all = parseObject(existing, file);
+  if (name in all) return { text: existing ?? "", changed: false };
+  const events = Object.fromEntries(hooks.map(({ event, command, timeout }) => [event, [{ type: "command", command, timeout }]]));
+  return { text: serialize({ ...all, [name]: events }), changed: true };
 }
 
 /** Adds an MCP server entry to a JSON config, leaving an existing entry of the same name alone. */

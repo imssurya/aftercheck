@@ -2,7 +2,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { dueFollowups } from "../../core/actions.js";
 import { loadProjects } from "../../core/projects.js";
-import { hookOutput, parseInput, privateHome, stopGuard } from "../../guard/stop-guard.js";
+import { HOOK_FORMATS, hookOutput, parseInput, privateHome, stopGuard } from "../../guard/stop-guard.js";
+import type { HookFormat } from "../../guard/stop-guard.js";
 import { parseCommandArgs } from "../args.js";
 import { createContext, UsageError } from "../context.js";
 import type { CliIo, CommandContext } from "../context.js";
@@ -80,10 +81,15 @@ async function isFirstToday(context: CommandContext): Promise<boolean> {
   return true;
 }
 
+interface DueMessage {
+  banner: string;
+  context?: string;
+}
+
 const TEMP = /^(?:\/private)?\/(?:tmp|var\/folders)\//;
 
 /** What to say at the start of a session, for the person and (when something is due here) the agent. */
-async function dueMessage(context: CommandContext, cwd: string): Promise<{ banner: string; context?: string } | undefined> {
+async function dueMessage(context: CommandContext, cwd: string): Promise<DueMessage | undefined> {
   const { followups, problems } = await context.load();
   const due = dueFollowups(followups, context.today).map((item) => summarize(item, context.today));
   const elsewhere = await dueElsewhere(context);
@@ -92,6 +98,28 @@ async function dueMessage(context: CommandContext, cwd: string): Promise<{ banne
   }
   if (elsewhere.length === 0 || TEMP.test(cwd) || !(await isFirstToday(context))) return undefined;
   return { banner: `aftercheck: due in other projects: ${elsewhereText(elsewhere)}. See them with \`${context.cli} next\`.` };
+}
+
+/** The start hook's stdout, in the shape the agent reads. */
+function startOutput(message: DueMessage, format: HookFormat | "text"): string {
+  if (format === "text") return `${message.context ?? message.banner}\n`;
+  if (format === "antigravity") {
+    // It has no message for the person here, so the agent passes it on.
+    const text = message.context ?? `Tell the user, in one line: ${message.banner}`;
+    return `${JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: text } }] })}\n`;
+  }
+  return `${JSON.stringify({
+    systemMessage: message.banner,
+    ...(message.context === undefined ? {} : { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: message.context } }),
+  })}\n`;
+}
+
+function parseFormat(given: string | undefined, event: string): HookFormat | "text" {
+  if (given === undefined) return "claude";
+  if (given === "text" && event === "session-start") return "text";
+  const format = HOOK_FORMATS.find((known) => known === given);
+  if (!format) throw new UsageError(`--format is ${HOOK_FORMATS.join(", ")}${event === "session-start" ? " or text" : ""}`);
+  return format;
 }
 
 /**
@@ -103,16 +131,17 @@ export async function hookCommand(args: string[], io: CliIo): Promise<number> {
   if (values.help) {
     io.stdout(
       [
-        "aftercheck hook session-start [--format claude|text]",
-        "aftercheck hook stop [--verbose]",
+        "aftercheck hook session-start [--format claude|codex|gemini|antigravity|text]",
+        "aftercheck hook stop [--format claude|codex|gemini|antigravity] [--verbose]",
         "",
         "  session-start: for an agent's SessionStart hook. Prints nothing when nothing is due.",
-        "    claude (default): JSON with systemMessage (shown to the person) and additionalContext (for the agent).",
+        "    claude (default), codex, gemini: JSON with a line for the person and the details for the agent.",
+        "    antigravity: JSON with the details for the agent. All but claude and text read the hook's JSON on stdin.",
         "    text: plain text, for agents whose hooks add stdout to the context.",
-        "  stop: the follow-up guard, for Claude Code's Stop hook (reads the hook's JSON on stdin). When Claude's",
-        "    last message defers a check (\"watch the error rate for a few days\") and no follow-up was recorded in",
-        "    that turn, it asks Claude to record one. Only in repos with .aftercheck/, or everywhere once private",
-        "    follow-ups are set up; AFTERCHECK_GUARD=off turns it off.",
+        "  stop: the follow-up guard, for the hook at the end of a turn (reads the hook's JSON on stdin). When the",
+        "    agent's last message defers a check (\"watch the error rate for a few days\") and no follow-up was",
+        "    recorded in that turn, it asks the agent to record one. Only in repos with .aftercheck/, or everywhere",
+        "    once private follow-ups are set up; AFTERCHECK_GUARD=off turns it off.",
         "    --verbose says why it did or didn't step in (on stderr).",
         "",
       ].join("\n"),
@@ -120,34 +149,27 @@ export async function hookCommand(args: string[], io: CliIo): Promise<number> {
     return 0;
   }
   const event = positionals[0] ?? "session-start";
-  if (event === "stop") {
+  if (event !== "session-start" && event !== "stop") throw new UsageError(`Unknown hook "${event}". Supported: session-start, stop`);
+  const format = parseFormat(values.format, event);
+  if (event === "stop" && format !== "text") {
     try {
-      const decision = stopGuard(parseInput(await io.readStdin()), io.env, { cwd: io.cwd, now: io.now });
-      io.stdout(hookOutput(decision));
-      if (values.verbose) io.stderr(`aftercheck guard: ${decision.block ? `asked Claude to record "${decision.sentence}"` : decision.why}\n`);
+      const decision = stopGuard(parseInput(await io.readStdin()), io.env, { cwd: io.cwd, now: io.now, format });
+      io.stdout(hookOutput(decision, format));
+      const asked = format === "claude" ? "asked Claude" : "asked the agent";
+      if (values.verbose) io.stderr(`aftercheck guard: ${decision.block ? `${asked} to record "${decision.sentence}"` : decision.why}\n`);
     } catch (error) {
       io.stderr(`aftercheck hook: ${error instanceof Error ? error.message : String(error)}\n`);
     }
     return 0;
   }
-  if (event !== "session-start") throw new UsageError(`Unknown hook "${event}". Supported: session-start, stop`);
-  const format = values.format ?? "claude";
-  if (format !== "claude" && format !== "text") throw new UsageError("--format is claude or text");
   try {
-    const cwd = io.env.CLAUDE_PROJECT_DIR ?? io.cwd;
+    // The others may run their hooks in another folder, and say in the input which one the session is in.
+    const project = format === "claude" || format === "text" ? io.env.CLAUDE_PROJECT_DIR : parseInput(await io.readStdin()).cwd;
+    const cwd = project ?? io.cwd;
     const context = await createContext(io, { dir: values.dir, cwd });
     const message = await dueMessage(context, cwd);
     if (!message) return 0;
-    if (format === "text") {
-      io.stdout(`${message.context ?? message.banner}\n`);
-    } else {
-      io.stdout(
-        `${JSON.stringify({
-          systemMessage: message.banner,
-          ...(message.context === undefined ? {} : { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: message.context } }),
-        })}\n`,
-      );
-    }
+    io.stdout(startOutput(message, format));
   } catch (error) {
     // A broken follow-up folder must never break someone's session.
     io.stderr(`aftercheck hook: ${error instanceof Error ? error.message : String(error)}\n`);

@@ -1,11 +1,11 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createPrivateStore } from "../../core/projects.js";
-import { placeOf } from "../../guard/stop-guard.js";
+import { placeOf, privateHome, privateProjects } from "../../guard/stop-guard.js";
 import { AGENTS, getAgent } from "../../setup/agents.js";
 import type { AgentId } from "../../setup/agents.js";
-import { applySetup, planSetup } from "../../setup/setup.js";
-import type { PlannedChange } from "../../setup/setup.js";
+import { applySetup, planSetup, planUserSetup } from "../../setup/setup.js";
+import type { CommonOptions, PlannedChange, SetupPlan } from "../../setup/setup.js";
 import { parseCommandArgs } from "../args.js";
 import { createContext, relativePath, UsageError } from "../context.js";
 import type { CliIo, CommandContext } from "../context.js";
@@ -24,17 +24,20 @@ Each file here is a follow-up on a shipped change: what should happen, when to c
 `;
 
 const USAGE = `aftercheck init [--dry-run] [--agents claude,cursor,…] [options]
-aftercheck init --private
+aftercheck init --private [--agents codex,gemini,antigravity]
 
   Sets up aftercheck in this repo for the AI agents it uses (detected from their files):
-  agent instructions, the MCP server, Claude Code's hooks (due follow-ups at session start,
-  the follow-up guard at stop) and the daily GitHub workflow. Safe to re-run.
+  agent instructions, the MCP server, hooks (due follow-ups at session start, the follow-up
+  guard at the end of a turn; for Claude Code, Codex, Gemini CLI and Antigravity) and the daily
+  GitHub workflow. Safe to re-run.
 
   --private          keep follow-ups in ~/.aftercheck instead: for every folder on this machine
                      without its own .aftercheck/, git or not. Changes nothing in the repo.
+                     With --agents, also adds the hooks and the MCP server to those agents' own
+                     settings (~/.codex, ~/.gemini), so they work in every folder.
   --dry-run          show what would change, write nothing
   --agents LIST      set up these agents instead: ${AGENTS.map((agent) => agent.id).join(", ")}
-  --no-hooks         skip Claude Code hooks (e.g. when you use the aftercheck plugin)
+  --no-hooks         skip the hooks (e.g. when you use the aftercheck plugin for Claude Code)
   --local            Claude Code hooks in .claude/settings.local.json (just for you)
   --no-mcp           skip MCP server configs
   --workflow         add the GitHub workflow even without .github/workflows/
@@ -50,7 +53,7 @@ export async function packageFile(relative: string): Promise<string> {
 /** The plugin's guard script, with a header that says how to update it. */
 function guardScript(bundled: string): string {
   const body = bundled.replace(/^\/\/ Generated from .*\n/, "");
-  return `// The aftercheck follow-up guard (Claude Code Stop hook), written by \`aftercheck init\`.\n// Re-run \`npx aftercheck@latest init\` to update it. Turn it off with AFTERCHECK_GUARD=off.\n${body}`;
+  return `// The aftercheck follow-up guard (runs at the end of an agent's turn), written by \`aftercheck init\`.\n// Re-run \`npx aftercheck@latest init\` to update it. Turn it off with AFTERCHECK_GUARD=off.\n${body}`;
 }
 
 function parseAgents(list: string | undefined): AgentId[] | undefined {
@@ -69,9 +72,12 @@ function parseAgents(list: string | undefined): AgentId[] | undefined {
 
 const ACTION_STYLE = { create: "green", update: "cyan", unchanged: "dim", skip: "dim" } as const;
 
-function printChange(context: CommandContext, item: PlannedChange): void {
-  const action = context.style(item.action.padEnd(9), ACTION_STYLE[item.action]);
-  context.out(`  ${action} ${item.file.padEnd(34)} ${context.style(item.what, "dim")}`);
+function printChanges(context: CommandContext, changes: readonly PlannedChange[]): void {
+  const width = Math.max(34, ...changes.map((item) => item.file.length));
+  for (const item of changes) {
+    const action = context.style(item.action.padEnd(9), ACTION_STYLE[item.action]);
+    context.out(`  ${action} ${item.file.padEnd(width)} ${context.style(item.what, "dim")}`);
+  }
 }
 
 const PRIVATE_README = `# Private follow-ups
@@ -83,15 +89,44 @@ A repo with its own \`.aftercheck/\` keeps its follow-ups there instead.
 - Move a project's follow-ups in or out: \`npx aftercheck move --private\` or \`--repo\`
 `;
 
-async function initPrivate(context: CommandContext): Promise<number> {
-  const { home, created } = await createPrivateStore(context.io.env);
-  await writeFile(path.join(home, "README.md"), PRIVATE_README, { flag: "wx" }).catch(() => undefined); // Keep an edited one.
+function planJson(plan: SetupPlan): Record<string, unknown> {
+  return {
+    agents: plan.agents.map((agent) => agent.id),
+    detected: plan.detected,
+    changes: plan.changes.map(({ file, what, action }) => ({ file, what, action })),
+    notes: plan.notes,
+  };
+}
+
+async function initPrivate(context: CommandContext, agents: readonly AgentId[], options: CommonOptions, dryRun: boolean): Promise<number> {
+  const { env } = context.io;
+  // Claude Code gets its hooks from the plugin.
+  const others = AGENTS.filter((agent) => agent.id !== "claude" && agents.includes(agent.id));
+  const missing = others.find((agent) => !agent.user);
+  if (missing) throw new UsageError(`${missing.name} can't be set up for every folder yet. In a repo: ${context.cli} init --agents ${missing.id}`);
+  const plan = await planUserSetup(others, options, env);
+  let created = privateProjects(env) === undefined;
+  let home = privateHome(env) ?? "";
+  if (!dryRun) {
+    ({ home, created } = await createPrivateStore(env));
+    await writeFile(path.join(home, "README.md"), PRIVATE_README, { flag: "wx" }).catch(() => undefined); // Keep an edited one.
+    await applySetup(home, plan);
+  }
   if (context.json) {
-    context.printJson({ home, created });
+    context.printJson({ home, created, ...(others.length > 0 ? { dryRun, ...planJson(plan) } : {}) });
     return 0;
   }
   const where = relativePath(context, home);
-  context.out(created ? `${context.style("Created", "green")} ${where}. Follow-ups now work in every folder on this machine.` : `${where} is already set up.`);
+  const done = dryRun ? "Would create" : "Created";
+  context.out(created ? `${context.style(done, "green")} ${where}. Follow-ups ${dryRun ? "would then" : "now"} work in every folder on this machine.` : `${where} is already set up.`);
+  if (others.length > 0) {
+    context.out(`\n${context.style("In every folder", "bold")}: ${others.map((agent) => agent.name).join(", ")}${dryRun ? context.style("  [dry run: nothing written]", "yellow") : ""}`);
+    printChanges(context, plan.changes.map((item) => ({ ...item, file: relativePath(context, item.file) })));
+    context.out("");
+    for (const note of plan.notes) context.out(`- ${note}`);
+    if (dryRun) context.out("\nRun it again without --dry-run to write these files.");
+    if (!agents.includes("claude")) return 0;
+  }
   if (context.store.exists && !context.store.isPrivate) {
     context.out(`This project keeps its own in ${relativePath(context, context.store.dir)}. To make them private: ${context.cli} move --private`);
   }
@@ -121,40 +156,37 @@ export async function initCommand(args: string[], io: CliIo): Promise<number> {
   }
   if (values.workflow && values["no-workflow"]) throw new UsageError("Use --workflow or --no-workflow, not both.");
   const context = await createContext(io, values);
-  if (values.private) return initPrivate(context);
-  const root = context.store.isPrivate ? placeOf(io.cwd).root : context.store.root;
-  const plan = await planSetup(root, {
-    agents: parseAgents(values.agents),
+  const dryRun = values["dry-run"] ?? false;
+  const agents = parseAgents(values.agents);
+  const common: CommonOptions = {
     hooks: !values["no-hooks"],
     mcp: !values["no-mcp"],
+    cli: values.cli ?? DEFAULT_CLI,
+    guardScript: guardScript(await packageFile("claude-plugin/scripts/stop-guard.mjs")),
+  };
+  if (values.private) return initPrivate(context, agents ?? [], common, dryRun);
+  const root = context.store.isPrivate ? placeOf(io.cwd).root : context.store.root;
+  const plan = await planSetup(root, {
+    ...common,
+    agents,
     workflow: values.workflow ? "always" : values["no-workflow"] ? "never" : "auto",
     local: values.local ?? false,
-    cli: values.cli ?? DEFAULT_CLI,
     sessionStartCommand: values["hook-command"],
     extraInstructionFiles: (values.snippet ?? []).map((file) => path.relative(root, path.resolve(io.cwd, file))),
     snippet: await packageFile("snippets/agents.md"),
     workflowTemplate: await packageFile("examples/github-workflow.yml"),
     folderReadme: FOLDER_README,
-    guardScript: guardScript(await packageFile("claude-plugin/scripts/stop-guard.mjs")),
   });
-  const dryRun = values["dry-run"] ?? false;
   if (!dryRun) await applySetup(root, plan);
 
   if (context.json) {
-    context.printJson({
-      dryRun,
-      root,
-      agents: plan.agents.map((agent) => agent.id),
-      detected: plan.detected,
-      changes: plan.changes.map(({ file, what, action }) => ({ file, what, action })),
-      notes: plan.notes,
-    });
+    context.printJson({ dryRun, root, ...planJson(plan) });
     return 0;
   }
   const names = plan.agents.map((agent) => agent.name).join(", ") || "no agent settings found";
   const how = plan.detected ? "detected" : "chosen";
   context.out(`${context.style("aftercheck init", "bold")}: ${names}${plan.agents.length > 0 ? ` (${how})` : ""}${dryRun ? context.style("  [dry run: nothing written]", "yellow") : ""}`);
-  for (const item of plan.changes) printChange(context, item);
+  printChanges(context, plan.changes);
   if (plan.notes.length > 0) {
     context.out("");
     for (const note of plan.notes) context.out(`- ${note}`);

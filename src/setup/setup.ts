@@ -5,21 +5,28 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { Env } from "../guard/stop-guard.js";
 import { AGENTS, detectAgents } from "./agents.js";
-import type { AgentId, AgentSetup, InstructionFile } from "./agents.js";
-import { mergeHooks, mergeJsonServer, mergeSnippet, mergeTomlServer } from "./writers.js";
+import type { AgentId, AgentSetup, HookSetup, InstructionFile, McpTarget } from "./agents.js";
+import { mergeHooks, mergeJsonServer, mergeNamedHooks, mergeSnippet, mergeTomlServer, SetupError } from "./writers.js";
 import type { HookSpec, Merged } from "./writers.js";
 
-export interface SetupOptions {
-  /** Set up these agents instead of the detected ones. */
-  agents?: readonly AgentId[];
+/** What setting up a repo and setting up someone's own agents have in common. */
+export interface CommonOptions {
   hooks: boolean;
   mcp: boolean;
+  /** How hooks and MCP configs start aftercheck, e.g. "npx --yes aftercheck@0". */
+  cli: string;
+  /** The follow-up guard script, copied next to each agent's hooks. */
+  guardScript: string;
+}
+
+export interface SetupOptions extends CommonOptions {
+  /** Set up these agents instead of the detected ones. */
+  agents?: readonly AgentId[];
   workflow: "auto" | "always" | "never";
   /** Claude Code hooks go to .claude/settings.local.json instead of settings.json. */
   local: boolean;
-  /** How hooks and MCP configs start aftercheck, e.g. "npx --yes aftercheck@0". */
-  cli: string;
   /** Legacy --hook-command: the whole SessionStart command. */
   sessionStartCommand?: string;
   /** More files to add the agent instructions to (--snippet). */
@@ -27,15 +34,17 @@ export interface SetupOptions {
   snippet: string;
   workflowTemplate: string;
   folderReadme: string;
-  /** The follow-up guard script (Claude Code Stop hook), copied into .claude/hooks/. */
-  guardScript: string;
 }
 
-/** Where `init` puts the follow-up guard. Plain `node` runs it in ~40 ms; through npx it took ~1 s per turn. */
-export const GUARD_FILE = ".claude/hooks/aftercheck-guard.mjs";
+const GUARD_NAME = "aftercheck-guard.mjs";
+
+/** Where the follow-up guard goes. Plain `node` runs it in ~40 ms; through npx it took ~1 s per turn. */
+export function guardFile(hooksFile: string): string {
+  return path.join(path.dirname(hooksFile), "hooks", GUARD_NAME);
+}
 
 export interface PlannedChange {
-  /** Relative to the repo root. */
+  /** Relative to the repo root; absolute for someone's own agent settings. */
   file: string;
   what: string;
   action: "create" | "update" | "unchanged" | "skip";
@@ -58,112 +67,131 @@ async function readIfExists(file: string): Promise<string | undefined> {
   }
 }
 
-async function change(root: string, file: string, what: string, merge: (existing: string | undefined) => Merged): Promise<PlannedChange> {
-  const existing = await readIfExists(path.join(root, file));
-  const merged = merge(existing);
-  if (!merged.changed) return { file, what, action: "unchanged" };
-  return { file, what, action: existing === undefined ? "create" : "update", text: merged.text };
+/** Collects the changes. Two changes to one file (Gemini CLI keeps hooks and MCP servers together) build on each other. */
+class Changes {
+  readonly list: PlannedChange[] = [];
+  readonly #planned = new Map<string, string>();
+
+  constructor(readonly root: string) {}
+
+  async add(file: string, what: string, merge: (existing: string | undefined) => Merged): Promise<void> {
+    const target = path.resolve(this.root, file);
+    const existing = this.#planned.get(target) ?? (await readIfExists(target));
+    const merged = merge(existing);
+    if (!merged.changed) {
+      this.list.push({ file, what, action: "unchanged" });
+      return;
+    }
+    this.#planned.set(target, merged.text);
+    this.list.push({ file, what, action: existing === undefined ? "create" : "update", text: merged.text });
+  }
+
+  skip(file: string, what: string): void {
+    this.list.push({ file, what, action: "skip" });
+  }
+
+  async addMcp(file: string, target: McpTarget, agent: AgentSetup, cli: string): Promise<void> {
+    const [command = "npx", ...rest] = cli.trim().split(/\s+/);
+    const args = [...rest, "mcp"];
+    await this.add(file, `MCP server (${agent.name})`, (existing) =>
+      target.format === "toml"
+        ? mergeTomlServer(existing, { name: "aftercheck", command, args })
+        : mergeJsonServer(existing, { file, key: target.key, name: "aftercheck", server: { ...target.extra, command, args } }),
+    );
+  }
+
+  async addHooks(file: string, agent: AgentSetup, setup: HookSetup, hooks: readonly HookSpec[], guardScript: string): Promise<void> {
+    await this.add(guardFile(file), `the follow-up guard (${agent.name})`, (existing) => ({ text: guardScript, changed: existing !== guardScript }));
+    await this.add(file, `hooks (${agent.name}): due follow-ups at start, the follow-up guard at stop`, (existing) =>
+      setup.shape === "named" ? mergeNamedHooks(existing, "aftercheck", hooks, file) : mergeHooks(existing, hooks, file),
+    );
+  }
 }
 
-function splitCli(cli: string): { command: string; args: string[] } {
-  const [command = "npx", ...args] = cli.trim().split(/\s+/);
-  return { command, args };
+function keep(text: string): (existing: string | undefined) => Merged {
+  return (existing) => (existing === undefined ? { text, changed: true } : { text: existing, changed: false });
 }
 
-/** Runs only in projects that use aftercheck, and never fails the session. */
-function guarded(command: string): string {
-  return `[ -d "$CLAUDE_PROJECT_DIR/.aftercheck" ] && ${command} || true`;
-}
-
-function claudeHooks(options: SetupOptions): HookSpec[] {
-  const guard = `"$CLAUDE_PROJECT_DIR/${GUARD_FILE}"`;
+function claudeHooks(options: SetupOptions, setup: HookSetup): HookSpec[] {
+  const guard = `"$CLAUDE_PROJECT_DIR/${guardFile(setup.file)}"`;
   return [
     {
       event: "SessionStart",
-      command: options.sessionStartCommand ?? guarded(`${options.cli} hook session-start`),
+      // Runs only in projects that use aftercheck, and never fails the session.
+      command: options.sessionStartCommand ?? `[ -d "$CLAUDE_PROJECT_DIR/.aftercheck" ] && ${options.cli} hook session-start || true`,
       timeout: 30,
       marker: "hook session-start",
     },
     // Stop runs after every turn, so it runs the copied script with plain node, not npx.
-    { event: "Stop", command: `[ -f ${guard} ] && node ${guard} || true`, timeout: 10, marker: "aftercheck-guard" },
+    { event: setup.stop, command: `[ -f ${guard} ] && node ${guard} || true`, timeout: 10, marker: "aftercheck-guard" },
+  ];
+}
+
+/** The same two hooks for the other agents, which don't all say where the project is. */
+function projectHooks(agent: AgentSetup, setup: HookSetup, cli: string): HookSpec[] {
+  const guard = guardFile(setup.file);
+  const run = (when: string, command: string): string => `${setup.toRoot} && ${when} && ${command} --format ${agent.id} || true`;
+  return [
+    { event: "SessionStart", command: run("[ -d .aftercheck ]", `${cli} hook session-start`), timeout: 30 * setup.second, marker: "hook session-start" },
+    { event: setup.stop, command: run(`[ -f ${guard} ]`, `node ${guard}`), timeout: 10 * setup.second, marker: "aftercheck-guard" },
+  ];
+}
+
+/** For every folder: the script decides whether there may be something to say before it starts aftercheck. */
+function userHooks(agent: AgentSetup, setup: HookSetup, guard: string, cli: string): HookSpec[] {
+  return [
+    { event: "SessionStart", command: `node "${guard}" session-start --format ${agent.id} ${cli}`, timeout: 30 * setup.second, marker: "aftercheck" },
+    { event: setup.stop, command: `node "${guard}" --format ${agent.id}`, timeout: 10 * setup.second, marker: "aftercheck" },
   ];
 }
 
 export async function planSetup(root: string, options: SetupOptions): Promise<SetupPlan> {
   const detected = detectAgents(root);
   const agents = options.agents ? AGENTS.filter((agent) => options.agents?.includes(agent.id)) : detected;
-  const changes: PlannedChange[] = [];
+  const changes = new Changes(root);
   const notes: string[] = [];
 
-  changes.push(
-    await change(root, ".aftercheck/README.md", "what this folder is", (existing) =>
-      existing === undefined ? { text: options.folderReadme, changed: true } : { text: existing, changed: false },
-    ),
-  );
+  await changes.add(".aftercheck/README.md", "what this folder is", keep(options.folderReadme));
 
   const instructionFiles = new Set<string>(agents.map((agent) => agent.instructions));
   if (agents.length === 0) instructionFiles.add("AGENTS.md" satisfies InstructionFile);
   for (const file of options.extraInstructionFiles) instructionFiles.add(file);
   for (const file of instructionFiles) {
-    changes.push(await change(root, file, "agent instructions", (existing) => mergeSnippet(existing, options.snippet)));
+    await changes.add(file, "agent instructions", (existing) => mergeSnippet(existing, options.snippet));
   }
 
-  const hookAgents = agents.filter((agent) => agent.hooks);
-  if (hookAgents.length > 0) {
-    const file = path.join(".claude", options.local ? "settings.local.json" : "settings.json");
+  for (const agent of agents) {
+    if (!agent.hooks) continue;
+    const isClaude = agent.id === "claude";
+    const file = isClaude && options.local ? ".claude/settings.local.json" : agent.hooks.file;
     if (options.hooks) {
-      changes.push(
-        await change(root, GUARD_FILE, "the follow-up guard (Stop hook script)", (existing) => ({
-          text: options.guardScript,
-          changed: existing !== options.guardScript,
-        })),
-        await change(root, file, "hooks: due follow-ups at start, the follow-up guard at stop", (existing) =>
-          mergeHooks(existing, claudeHooks(options), file),
-        ),
-      );
+      const hooks = isClaude ? claudeHooks(options, agent.hooks) : projectHooks(agent, agent.hooks, options.cli);
+      await changes.addHooks(file, agent, agent.hooks, hooks, options.guardScript);
     } else {
-      changes.push({ file, what: "hooks (--no-hooks)", action: "skip" });
+      changes.skip(file, `hooks (${agent.name}, --no-hooks)`);
     }
   }
 
   if (options.mcp) {
-    const { command, args } = splitCli(options.cli);
-    const mcpArgs = [...args, "mcp"];
     const seen = new Set<string>();
     for (const agent of agents) {
-      const target = agent.mcp;
-      if (seen.has(target.file)) continue;
-      seen.add(target.file);
-      changes.push(
-        await change(root, target.file, `MCP server (${agent.name})`, (existing) =>
-          target.format === "toml"
-            ? mergeTomlServer(existing, { name: "aftercheck", command, args: mcpArgs })
-            : mergeJsonServer(existing, {
-                file: target.file,
-                key: target.key,
-                name: "aftercheck",
-                server: { ...target.extra, command, args: mcpArgs },
-              }),
-        ),
-      );
+      if (seen.has(agent.mcp.file)) continue;
+      seen.add(agent.mcp.file);
+      await changes.addMcp(agent.mcp.file, agent.mcp, agent, options.cli);
     }
   }
 
   const workflowFile = path.join(".github", "workflows", "aftercheck.yml");
   const usesActions = existsSync(path.join(root, ".github", "workflows"));
   if (options.workflow === "always" || (options.workflow === "auto" && usesActions)) {
-    changes.push(
-      await change(root, workflowFile, "daily run that opens an issue per due follow-up", (existing) =>
-        existing === undefined ? { text: options.workflowTemplate, changed: true } : { text: existing, changed: false },
-      ),
-    );
+    await changes.add(workflowFile, "daily run that opens an issue per due follow-up", keep(options.workflowTemplate));
   } else {
     const why = options.workflow === "never" ? "--no-workflow" : "the repo has no .github/workflows/; add it with --workflow";
-    changes.push({ file: workflowFile, what: `daily GitHub workflow (${why})`, action: "skip" });
+    changes.skip(workflowFile, `daily GitHub workflow (${why})`);
   }
 
-  for (const agent of agents) if (agent.note && (options.mcp || agent.hooks)) notes.push(agent.note);
-  if (hookAgents.length > 0 && options.hooks) {
+  for (const agent of agents) if (agent.note && (options.mcp || (options.hooks && agent.hooks))) notes.push(agent.note);
+  if (options.hooks && agents.some((agent) => agent.id === "claude")) {
     notes.push("If you also install the aftercheck Claude Code plugin, re-run with --no-hooks so the hooks don't run twice.");
   }
   if (agents.length === 0) {
@@ -171,13 +199,30 @@ export async function planSetup(root: string, options: SetupOptions): Promise<Se
       "No agent settings found, so only AGENTS.md was set up (Codex, Cursor, Copilot, Devin and Antigravity read it). Pick agents with --agents claude,cursor,….",
     );
   }
-  return { agents, detected: !options.agents, changes, notes };
+  return { agents, detected: !options.agents, changes: changes.list, notes };
+}
+
+/** Sets agents up in someone's own settings, so aftercheck works in every folder on the machine. */
+export async function planUserSetup(agents: readonly AgentSetup[], options: CommonOptions, env: Env): Promise<SetupPlan> {
+  const changes = new Changes("");
+  const notes: string[] = [];
+  for (const agent of agents) {
+    if (!agent.user || !agent.hooks) continue;
+    const folder = agent.user.folder(env);
+    if (!folder) throw new SetupError("Your home folder isn't set (HOME).");
+    const file = path.resolve(folder, agent.user.hooks);
+    if (options.hooks) await changes.addHooks(file, agent, agent.hooks, userHooks(agent, agent.hooks, guardFile(file), options.cli), options.guardScript);
+    if (options.mcp) await changes.addMcp(path.resolve(folder, agent.user.mcp.file), agent.user.mcp, agent, options.cli);
+    if (agent.id === "codex" && options.hooks) notes.push("Codex runs a new hook only after you approve it: type /hooks in Codex.");
+  }
+  if (options.hooks) notes.push("In a repo with its own aftercheck hooks for the same agent, both run: you see the reminder twice, and nothing else changes.");
+  return { agents: [...agents], detected: false, changes: changes.list, notes };
 }
 
 export async function applySetup(root: string, plan: SetupPlan): Promise<void> {
   for (const item of plan.changes) {
     if (item.text === undefined) continue;
-    const file = path.join(root, item.file);
+    const file = path.resolve(root, item.file);
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, item.text);
   }

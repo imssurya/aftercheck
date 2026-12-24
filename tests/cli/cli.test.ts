@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { runCli } from "../helpers/cli.js";
 import { fixtureFetch } from "../helpers/fixture-fetch.js";
-import { tempRepo } from "../helpers/temp.js";
+import { tempFolder, tempRepo } from "../helpers/temp.js";
 
 const NOW = new Date("2026-12-06T09:00:00Z");
 const DUE_FILE = [
@@ -20,6 +20,12 @@ const DUE_FILE = [
   "notify: [github-issue]",
   "",
 ].join("\n");
+
+/** Runs the start hook of an agent whose session is in `repo`, but whose hooks run somewhere else. */
+async function startHook(format: string, repo: string): Promise<Record<string, unknown>> {
+  const stdin = JSON.stringify({ cwd: repo });
+  return JSON.parse((await runCli(["hook", "session-start", "--format", format], { cwd: "/", now: NOW, stdin, env: { CLAUDE_PROJECT_DIR: "/nope" } })).stdout);
+}
 
 describe("cli", () => {
   it("prints help and the version", async () => {
@@ -197,7 +203,7 @@ describe("cli", () => {
       '[ -f "$CLAUDE_PROJECT_DIR/.claude/hooks/aftercheck-guard.mjs" ] && node "$CLAUDE_PROJECT_DIR/.claude/hooks/aftercheck-guard.mjs" || true',
     );
     const guard = await readFile(path.join(repo, ".claude/hooks/aftercheck-guard.mjs"), "utf8");
-    expect(guard).toMatch(/^\/\/ The aftercheck follow-up guard \(Claude Code Stop hook\), written by `aftercheck init`\./);
+    expect(guard).toMatch(/^\/\/ The aftercheck follow-up guard \(runs at the end of an agent's turn\), written by `aftercheck init`\./);
     expect(guard).toContain("export function stopGuard(");
     const agents = await readFile(path.join(repo, "AGENTS.md"), "utf8");
     expect(agents.startsWith("# Agents\n\nBe nice.\n\n<!-- aftercheck:start -->")).toBe(true);
@@ -213,6 +219,57 @@ describe("cli", () => {
     const bad = await runCli(["init", "--agents", "claude,vim"], { cwd: repo });
     expect(bad.code).toBe(2);
     expect(bad.stderr).toContain('Unknown agent "vim"');
+  });
+
+  it("init --private --agents sets up those agents for every folder, and --dry-run only says so", async () => {
+    const home = await tempFolder();
+    const cwd = await tempFolder();
+    const env = { HOME: home };
+    const dry = await runCli(["init", "--private", "--agents", "codex,gemini", "--dry-run"], { cwd, env });
+    expect(dry.stdout).toMatch(/create\s+~\/\.codex\/hooks\.json/);
+    expect(dry.stdout).toContain("nothing written");
+    expect(await readdir(home)).toEqual([]);
+
+    const real = await runCli(["init", "--private", "--agents", "codex,gemini"], { cwd, env });
+    expect(real.stdout).toContain("In every folder: Codex, Gemini CLI");
+    expect(real.stdout).not.toContain("/plugin install");
+    expect((await readdir(home)).toSorted()).toEqual([".aftercheck", ".codex", ".gemini"]);
+    expect(await readdir(cwd)).toEqual([]);
+
+    const bad = await runCli(["init", "--private", "--agents", "cursor"], { cwd, env });
+    expect(bad).toMatchObject({ code: 2 });
+    expect(bad.stderr).toContain("init --agents cursor");
+  });
+
+  it("init --private alone leaves every agent's settings alone", async () => {
+    const home = await tempFolder({ ".codex/config.toml": "", ".gemini/settings.json": "{}" });
+    const result = await runCli(["init", "--private"], { cwd: home, env: { HOME: home } });
+    expect(result.stdout).toContain("/plugin install aftercheck@aftercheck");
+    expect(await readdir(path.join(home, ".codex"))).toEqual(["config.toml"]);
+    expect(await readFile(path.join(home, ".gemini/settings.json"), "utf8")).toBe("{}");
+  });
+
+  describe("hooks for the other agents", () => {
+    it("session-start answers in each agent's shape, for the folder its input names", async () => {
+      const repo = await tempRepo({ ".aftercheck/2026-12-04-photos.yml": DUE_FILE });
+      for (const format of ["codex", "gemini"]) {
+        expect(await startHook(format, repo)).toMatchObject({
+          systemMessage: 'aftercheck: 1 follow-up is due: "Photos still load" (due today)',
+          hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: expect.stringContaining("2026-12-04-photos") },
+        });
+      }
+      expect(await startHook("antigravity", repo)).toEqual({ injectSteps: [{ systemMessage: { systemMessage: expect.stringContaining("2026-12-04-photos") } }] });
+    });
+
+    it("stop asks the agent, not Claude, and unknown formats are refused", async () => {
+      const repo = await tempRepo({ ".aftercheck/README.md": "x" });
+      const stdin = JSON.stringify({ prompt_response: "Done. Check the funnel in 5 days.", cwd: repo });
+      const result = await runCli(["hook", "stop", "--format", "gemini", "--verbose"], { cwd: "/", now: NOW, stdin });
+      expect(JSON.parse(result.stdout)).toMatchObject({ decision: "deny", systemMessage: "aftercheck: asked the agent to record the follow-up it mentioned" });
+      expect(result.stderr).toContain("asked the agent to record");
+      expect(await runCli(["hook", "stop", "--format", "text"], { cwd: repo, now: NOW })).toMatchObject({ code: 2 });
+      expect(await runCli(["hook", "session-start", "--format", "vim"], { cwd: repo, now: NOW })).toMatchObject({ code: 2 });
+    });
   });
 
   describe("hook session-start", () => {
