@@ -4,6 +4,7 @@ import path from "node:path";
 import type { AgendaItem } from "../core/agenda.js";
 import { AGENT_NAMES } from "../core/your-turn.js";
 import type { YourTurnItem } from "../core/your-turn.js";
+import { homeOf } from "../guard/stop-guard.js";
 import type { Env } from "../guard/stop-guard.js";
 
 export interface AskAgent {
@@ -64,8 +65,19 @@ function isExecutable(file: string): boolean {
   }
 }
 
-export function shellQuote(text: string): string {
-  return `'${text.replaceAll("'", String.raw`'\''`)}'`;
+type Platform = NodeJS.Platform;
+
+/** PowerShell also ends a quoted text at these. Doubled, each is part of the text. */
+const POWERSHELL_QUOTES = /['\u2018\u2019\u201A\u201B]/g;
+
+/** Quotes a text for the terminal people paste into: on Windows that's PowerShell. */
+export function shellQuote(text: string, platform: Platform = process.platform): string {
+  return platform === "win32" ? `'${text.replace(POWERSHELL_QUOTES, "$&$&")}'` : `'${text.replaceAll("'", String.raw`'\''`)}'`;
+}
+
+/** Windows' own PowerShell doesn't know `&&`. A `;` works there and in Git Bash. */
+function inFolder(folder: string, command: string, platform: Platform): string {
+  return `cd ${shellQuote(folder, platform)}${platform === "win32" ? ";" : " &&"} ${command}`;
 }
 
 function commandsOf({ id, name, flags }: KnownAgent, program: string): AskAgent {
@@ -73,23 +85,27 @@ function commandsOf({ id, name, flags }: KnownAgent, program: string): AskAgent 
 }
 
 /** The commands for an agent that's installed, with the whole path when a terminal wouldn't find it by its name. */
-function installed(known: KnownAgent, env: Env, canRun: CanRun): AskAgent | undefined {
+function installed(known: KnownAgent, env: Env, canRun: CanRun, platform: Platform): AskAgent | undefined {
   const { id, program, elsewhere } = known;
-  const folders = [...(env.PATH ?? "").split(path.delimiter).filter(Boolean), ...USUAL_FOLDERS];
-  if (folders.some((folder) => canRun(path.join(folder, program)))) return commandsOf(known, program);
-  const home = env.HOME;
+  if (platform === "win32") {
+    const files = (env.PATH ?? "").split(";").filter(Boolean).flatMap((folder) => [".exe", ".cmd"].map((end) => path.win32.join(folder, program + end)));
+    return files.some(canRun) ? commandsOf(known, program) : undefined;
+  }
+  const folders = [...(env.PATH ?? "").split(":").filter(Boolean), ...USUAL_FOLDERS];
+  if (folders.some((folder) => canRun(path.posix.join(folder, program)))) return commandsOf(known, program);
+  const home = homeOf(env);
   const places = elsewhere.filter((file) => home || !file.startsWith("~")).map((file) => file.replace(/^~/, home ?? ""));
   const file = places.find(canRun);
   if (file === undefined) return undefined;
   // Claude Code sets up the shell itself, so its name is enough.
-  return commandsOf(known, id === "claude" ? program : shellQuote(file));
+  return commandsOf(known, id === "claude" ? program : shellQuote(file, platform));
 }
 
 /** The agent to ask: the one that was picked, else the first one installed, else Claude. */
-export function findAskAgent(env: Env, picked?: string, canRun: CanRun = isExecutable): AskAgent {
+export function findAskAgent(env: Env, picked?: string, canRun: CanRun = isExecutable, platform: Platform = process.platform): AskAgent {
   const wanted = picked === undefined ? KNOWN : KNOWN.filter(({ id }) => id === picked);
   for (const known of wanted) {
-    const agent = installed(known, env, canRun);
+    const agent = installed(known, env, canRun, platform);
     if (agent) return agent;
   }
   const known = wanted[0] ?? CLAUDE;
@@ -97,17 +113,22 @@ export function findAskAgent(env: Env, picked?: string, canRun: CanRun = isExecu
 }
 
 /** The command that reopens the chat an item came from. Nothing when its folder is gone, or for work git told us about. */
-export function resumeCommand({ from }: Pick<YourTurnItem, "from">, env: Env, exists: (folder: string) => boolean = existsSync): string | undefined {
+export function resumeCommand(
+  { from }: Pick<YourTurnItem, "from">,
+  env: Env,
+  exists: (folder: string) => boolean = existsSync,
+  platform: Platform = process.platform,
+): string | undefined {
   if (!from || !/^[\w-]+$/.test(from.session) || /\p{Cc}/u.test(from.cwd) || !exists(from.cwd)) return undefined;
-  return `cd ${shellQuote(from.cwd)} && ${findAskAgent(env, from.agent).resume} ${from.session}`;
+  return inFolder(from.cwd, `${findAskAgent(env, from.agent, isExecutable, platform).resume} ${from.session}`, platform);
 }
 
 /**
  * The command that opens the agent in the project to run one check. People paste it into a terminal, and folder and file
  * names can come from someone else's repo, so anything unusual gets no command.
  */
-export function askCommand(item: Pick<AgendaItem, "root" | "id">, command = "claude"): string | undefined {
+export function askCommand(item: Pick<AgendaItem, "root" | "id">, command = "claude", platform: Platform = process.platform): string | undefined {
   if (!/^\w[\w.-]*$/.test(item.id) || /\p{Cc}/u.test(item.root)) return undefined;
   const prompt = `Run the aftercheck follow-up ${item.id}: measure what it asks for, record it, and tell me the result.`;
-  return `cd ${shellQuote(item.root)} && ${command} ${shellQuote(prompt)}`;
+  return inFolder(item.root, `${command} ${shellQuote(prompt, platform)}`, platform);
 }

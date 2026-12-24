@@ -63,7 +63,12 @@ describe("planSetup", () => {
     expect(files).toEqual([".aftercheck/README.md", "CLAUDE.md", ".claude/hooks/aftercheck-guard.mjs", ".claude/settings.json", ".mcp.json"]);
     expect(await json(repo, ".mcp.json")).toEqual({ mcpServers: { aftercheck: { type: "stdio", ...MCP_SERVER } } });
     const settings = await json(repo, ".claude/settings.json");
-    expect(Object.keys(settings.hooks ?? {})).toEqual(["SessionStart", "Stop"]);
+    // Without a shell, so they also run on Windows.
+    const guard = "${CLAUDE_PROJECT_DIR}/.claude/hooks/aftercheck-guard.mjs";
+    expect(settings.hooks).toEqual({
+      SessionStart: [{ hooks: [{ type: "command", command: "node", args: [guard, "session-start", "--format", "claude", "npx", "--yes", "aftercheck@0"], timeout: 30 }] }],
+      Stop: [{ hooks: [{ type: "command", command: "node", args: [guard], timeout: 10 }] }],
+    });
     // A newer guard script replaces the old copy on the next init.
     const again = await planSetup(repo, { ...OPTIONS, guardScript: "// guard v2\n" });
     expect(again.changes.find((item) => item.file === ".claude/hooks/aftercheck-guard.mjs")?.action).toBe("update");
@@ -95,10 +100,12 @@ describe("planSetup", () => {
   ] as const)("%s: both hooks in %s, and a second run changes nothing", async (agent, file, stop, second) => {
     const options = { agents: [agent] };
     const { repo, files } = await setUp({}, options);
-    const guard = path.join(path.dirname(file), "hooks/aftercheck-guard.mjs");
+    const guard = `${path.posix.dirname(file)}/hooks/aftercheck-guard.mjs`;
     expect(files).toEqual(expect.arrayContaining([guard, file]));
     const start = expect.objectContaining({ type: "command", timeout: 30 * second, command: expect.stringContaining(`npx --yes aftercheck@0 hook session-start --format ${agent}`) });
     const end = expect.objectContaining({ type: "command", timeout: 10 * second, command: expect.stringContaining(`node ${guard} --format ${agent}`) });
+    // Only Codex takes a second command for Windows.
+    expect(JSON.stringify(await json(repo, file)).split('"commandWindows"')).toHaveLength(agent === "codex" ? 3 : 1);
     // Gemini CLI shows the whole command to the person when a hook has no name.
     expect(JSON.stringify(await json(repo, file)).split('"name":"aftercheck"')).toHaveLength(agent === "gemini" ? 3 : 1);
     // Antigravity names each set of hooks, and lists them without groups.
@@ -157,7 +164,7 @@ describe("planUserSetup", () => {
     const home = await tempFolder({ ".gemini/settings.json": '{ "theme": "dark" }', ".codex/config.toml": 'model = "o5"\n' });
     const plan = await planUserSetup(agents, OPTIONS, { HOME: home });
     await applySetup(home, plan);
-    expect(plan.changes.map((item) => path.relative(home, item.file))).toEqual([
+    expect(plan.changes.map((item) => path.relative(home, item.file).replaceAll("\\", "/"))).toEqual([
       ".codex/hooks/aftercheck-guard.mjs",
       ".codex/hooks.json",
       ".codex/config.toml",
@@ -170,7 +177,8 @@ describe("planUserSetup", () => {
     ]);
     const gemini = await json(home, ".gemini/settings.json");
     expect(gemini).toMatchObject({ theme: "dark", mcpServers: { aftercheck: MCP_SERVER } });
-    expect(JSON.stringify(gemini.hooks)).toContain(`node \\"${home}/.gemini/hooks/aftercheck-guard.mjs\\" session-start --format gemini npx --yes aftercheck@0`);
+    const guard = JSON.stringify(path.join(home, ".gemini", "hooks", "aftercheck-guard.mjs")).slice(1, -1);
+    expect(JSON.stringify(gemini.hooks)).toContain(`node \\"${guard}\\" session-start --format gemini npx --yes aftercheck@0`);
     expect(await readFile(path.join(home, ".codex/config.toml"), "utf8")).toMatch(/^model = "o5"\n\n\[mcp_servers\.aftercheck\]/);
     expect(plan.notes.join(" ")).toContain("/hooks");
     const again = await planUserSetup(agents, OPTIONS, { HOME: home });
@@ -179,7 +187,7 @@ describe("planUserSetup", () => {
 
   it("follows CODEX_HOME and GEMINI_CLI_HOME, and needs a home folder otherwise", async () => {
     const plan = await planUserSetup(agents.slice(0, 2), OPTIONS, { CODEX_HOME: "/x/codex", GEMINI_CLI_HOME: "/y" });
-    expect(plan.changes.map((item) => item.file)).toEqual(expect.arrayContaining(["/x/codex/hooks.json", "/y/.gemini/settings.json"]));
+    expect(plan.changes.map((item) => item.file)).toEqual(expect.arrayContaining([path.resolve("/x/codex/hooks.json"), path.resolve("/y/.gemini/settings.json")]));
     await expect(planUserSetup(agents, OPTIONS, {})).rejects.toThrow("home folder");
   });
 });
@@ -196,8 +204,8 @@ describe("writers", () => {
   it("mergeHooks recognises hooks from older versions and refuses broken JSON", () => {
     const old = JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command: "npx --yes aftercheck hook session-start" }] }] } });
     const merged = mergeHooks(old, [
-      { event: "SessionStart", command: "new", timeout: 30, marker: "hook session-start" },
-      { event: "Stop", command: "npx aftercheck hook stop", timeout: 15, marker: "hook stop" },
+      { event: "SessionStart", command: "new", timeout: 30, markers: ["hook session-start"] },
+      { event: "Stop", command: "npx aftercheck hook stop", timeout: 15, markers: ["hook stop"] },
     ], ".claude/settings.json");
     const hooks = JSON.parse(merged.text).hooks;
     expect(hooks.SessionStart).toHaveLength(1);

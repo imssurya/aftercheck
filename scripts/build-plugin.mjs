@@ -38,13 +38,11 @@ function shouldRun() {
 }
 
 if (shouldRun()) {
-  // npx is a .cmd file on Windows, which Node can only start through a shell; the arguments are fixed.
-  const windows = process.platform === "win32";
-  spawnSync(windows ? "npx.cmd" : "npx", ["--yes", "${pinned}", "hook", "session-start"], {
-    stdio: ["inherit", "inherit", "ignore"],
-    timeout: 25_000,
-    shell: windows,
-  });
+  const args = ["--yes", "${pinned}", "hook", "session-start"];
+  const options = { stdio: ["inherit", "inherit", "ignore"], timeout: 25_000 };
+  // npx is a .cmd file on Windows, which Node can only start through a shell; the words are fixed.
+  if (process.platform === "win32") spawnSync(["npx", ...args].join(" "), { ...options, shell: true });
+  else spawnSync("npx", args, options);
 }
 `,
 );

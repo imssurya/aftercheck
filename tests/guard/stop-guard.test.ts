@@ -1,12 +1,13 @@
 import { mkdir, readFile, symlink, utimes, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { dayDeferredTo, findDeferredCheck, findFollowupDir, hookOutput, isEntryPoint, parseInput, readTurn, recordsFollowup, stopGuard } from "../../src/guard/stop-guard.js";
 import { tempRepo } from "../helpers/temp.js";
 
 const NOW = new Date("2026-12-06T10:00:10Z");
-const FIXTURE = new URL("../fixtures/transcripts/turn-without-followup.jsonl", import.meta.url).pathname;
+const FIXTURE = fileURLToPath(new URL("../fixtures/transcripts/turn-without-followup.jsonl", import.meta.url));
 
 /**
  * Calibration. Sentences the guard must catch, and near-misses it must leave alone.

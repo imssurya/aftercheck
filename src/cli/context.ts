@@ -4,6 +4,7 @@ import { localDate } from "../core/dates.js";
 import { rememberRepo } from "../core/projects.js";
 import { loadFollowups, resolveStore } from "../core/store.js";
 import type { LoadResult, Store } from "../core/store.js";
+import { homeOf } from "../guard/stop-guard.js";
 
 /** Everything a command touches from the outside world, so tests can fake it. */
 export interface CliIo {
@@ -95,7 +96,7 @@ export async function createContext(
 /** A path as people type it: relative to here, or from ~ when it's elsewhere. */
 export function relativePath(context: CommandContext, file: string): string {
   const relative = path.relative(context.io.cwd, file) || file;
-  const home = context.io.env.HOME;
+  const home = homeOf(context.io.env);
   return relative.startsWith("..") && home && file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : relative;
 }
 

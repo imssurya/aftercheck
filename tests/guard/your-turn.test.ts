@@ -172,8 +172,8 @@ describe("the end of a turn", () => {
   });
 
   it("knows the folders of one-off runs, which a real list leaves out", () => {
-    expect(["/tmp/a", "/private/tmp/a", "/var/folders/x/a"].every(isTemporary)).toBe(true);
-    expect(["/home/dev/tmp/a", "/Users/dev/shop"].some(isTemporary)).toBe(false);
+    expect(["/tmp/a", "/private/tmp/a", "/var/folders/x/a", String.raw`C:\Users\dev\AppData\Local\Temp\a`, String.raw`C:\Windows\Temp\a`].every(isTemporary)).toBe(true);
+    expect(["/home/dev/tmp/a", "/Users/dev/shop", String.raw`C:\Users\dev\Temp\a`].some(isTemporary)).toBe(false);
   });
 });
 

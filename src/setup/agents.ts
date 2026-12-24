@@ -9,6 +9,7 @@
  */
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { homeOf } from "../guard/stop-guard.js";
 import type { Env } from "../guard/stop-guard.js";
 
 export type AgentId = "claude" | "codex" | "cursor" | "gemini" | "antigravity" | "copilot" | "devin";
@@ -46,6 +47,8 @@ export interface HookSetup {
   showsName?: true;
   /** Shell that goes to the project root from the folder the agent runs project hooks in. */
   toRoot: string;
+  /** It takes another command for Windows, which it runs with cmd.exe. */
+  hasWindowsCommand?: true;
 }
 
 /** An agent's own settings on this machine, for hooks and tools in every project. */
@@ -54,10 +57,6 @@ export interface UserSetup {
   /** Relative to that folder, like the MCP file. */
   hooks: string;
   mcp: McpTarget;
-}
-
-function homeOf(env: Env): string | undefined {
-  return env.HOME ?? env.USERPROFILE;
 }
 
 function inHome(home: string | undefined, ...parts: readonly string[]): string | undefined {
@@ -95,7 +94,7 @@ export const AGENTS: readonly AgentSetup[] = [
     markers: [".codex"],
     instructions: "AGENTS.md",
     mcp: { format: "toml", file: ".codex/config.toml" },
-    hooks: { file: ".codex/hooks.json", stop: "Stop", second: 1, shape: "events", toRoot: 'cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"' },
+    hooks: { file: ".codex/hooks.json", stop: "Stop", second: 1, shape: "events", toRoot: 'cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"', hasWindowsCommand: true },
     user: {
       folder: (env) => env.CODEX_HOME ?? inHome(homeOf(env), ".codex"),
       hooks: "hooks.json",

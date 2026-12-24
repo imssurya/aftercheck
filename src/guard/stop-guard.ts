@@ -14,6 +14,7 @@
  * `aftercheck init` copies the same file next to the other agents' hooks.
  */
 import { spawnSync } from "node:child_process";
+import type { SpawnSyncOptions } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -443,10 +444,15 @@ export function readTurn(transcript: string, format: HookFormat = "claude"): Tur
 /** The environment variables that say where things are. */
 export type Env = Readonly<Record<string, string | undefined>>;
 
+/** The home folder, which Windows calls USERPROFILE. Never the account's own when neither is set, so a test can't read real chats. */
+export function homeOf(env: Env): string | undefined {
+  return env.HOME ?? env.USERPROFILE;
+}
+
 /** The private store, for follow-ups that don't belong in a repo: AFTERCHECK_HOME, else ~/.aftercheck. */
 export function privateHome(env: Env): string | undefined {
   if (env.AFTERCHECK_HOME) return path.resolve(env.AFTERCHECK_HOME);
-  const home = env.HOME ?? env.USERPROFILE;
+  const home = homeOf(env);
   return home ? path.join(home, ".aftercheck") : undefined;
 }
 
@@ -889,7 +895,7 @@ export function redact(text: string, secrets: readonly string[] = []): string {
 }
 
 /** Folders that tests and one-off runs use. */
-const TEMPORARY = /^(?:\/private)?\/(?:tmp|var\/folders)\//;
+const TEMPORARY = /^(?:\/private)?\/(?:tmp|var\/folders)\/|^[a-z]:[\\/](?:.*[\\/]AppData[\\/]Local|Windows)[\\/]Temp[\\/]/i;
 
 export function isTemporary(folder: string): boolean {
   return TEMPORARY.test(folder);
@@ -1050,13 +1056,14 @@ export function parseInput(raw: string): StopHookInput {
 function startSession(raw: string, format: HookFormat, [command, ...cli]: readonly string[]): void {
   const cwd = parseInput(raw).cwd ?? process.cwd();
   if (command === undefined || !shouldRemind(cwd, process.env, new Date())) return;
-  spawnSync(command, [...cli, "hook", "session-start", "--format", format], {
-    input: raw,
-    stdio: ["pipe", "inherit", "ignore"],
-    timeout: 25_000,
-    // npx is a .cmd file on Windows, which Node can only start through a shell.
-    shell: process.platform === "win32",
-  });
+  const args = [...cli, "hook", "session-start", "--format", format];
+  const options: SpawnSyncOptions = { input: raw, stdio: ["pipe", "inherit", "ignore"], timeout: 25_000 };
+  if (process.platform === "win32") {
+    // npx is a .cmd file on Windows, which Node can only start through a shell. These words come from our own settings.
+    spawnSync([command, ...args].map((part) => (/\s/.test(part) ? `"${part}"` : part)).join(" "), { ...options, shell: true });
+    return;
+  }
+  spawnSync(command, args, options);
 }
 
 async function main(args: readonly string[]): Promise<void> {

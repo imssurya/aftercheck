@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feat/**"]
   pull_request:
 
 permissions:
@@ -10,10 +10,15 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        node: [22, 24]
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [24]
+        include:
+          - os: ubuntu-latest
+            node: 22
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -24,6 +29,8 @@ jobs:
       - run: npm run check
       - name: Generated files (JSON Schema, plugin guard) are current
         run: git diff --exit-code schema/ claude-plugin/scripts/
+      - name: The package works through npx
+        run: npm run smoke
 
   node20:
     # The package supports Node 20.12+, while the dev tools need 22+: build on 22, run the CLI on 20.

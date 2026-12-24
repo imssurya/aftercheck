@@ -54,10 +54,14 @@ function serialize(value: JsonObject): string {
 export interface HookSpec {
   event: string;
   command: string;
+  /** With these, Claude Code starts the command itself, without a shell. */
+  args?: readonly string[];
+  /** Codex runs this one on Windows. */
+  commandWindows?: string;
   /** In the agent's own unit: seconds, or milliseconds for Gemini CLI. */
   timeout: number;
-  /** Text that identifies our hook, so a second run doesn't add it again. */
-  marker: string;
+  /** Any of these identifies our hook, so a second run doesn't add it again. */
+  markers: readonly string[];
   /** What Gemini CLI shows next to the hook's message. Without it, that's the whole command. */
   name?: string;
 }
@@ -70,9 +74,11 @@ export function mergeHooks(existing: string | undefined, hooks: readonly HookSpe
   for (const hook of hooks) {
     const current = allHooks[hook.event];
     const groups: unknown[] = Array.isArray(current) ? [...current] : [];
-    if (JSON.stringify(groups).includes(hook.marker)) continue;
-    const { name, command, timeout } = hook;
-    groups.push({ hooks: [{ ...(name === undefined ? {} : { name }), type: "command", command, timeout }] });
+    const already = JSON.stringify(groups);
+    if (hook.markers.some((marker) => already.includes(marker))) continue;
+    const { name, command, args, commandWindows, timeout } = hook;
+    // JSON leaves out what's undefined.
+    groups.push({ hooks: [{ name, type: "command", command, args, commandWindows, timeout }] });
     allHooks[hook.event] = groups;
     changed = true;
   }

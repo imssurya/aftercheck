@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { callsRecordFollowup, hookOutput, parseInput, readTurn, shouldRemind, stopGuard } from "../../src/guard/stop-guard.js";
 import type { GuardDecision, HookFormat } from "../../src/guard/stop-guard.js";
@@ -141,7 +142,7 @@ describe("shouldRemind", () => {
 describe("the installed script", () => {
   let script = "";
   beforeAll(() => {
-    script = new URL("../../claude-plugin/scripts/stop-guard.mjs", import.meta.url).pathname;
+    script = fileURLToPath(new URL("../../claude-plugin/scripts/stop-guard.mjs", import.meta.url));
   });
 
   function run(args: string[], input: unknown, home: string): string {

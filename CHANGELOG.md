@@ -37,6 +37,8 @@
   `aftercheck drop <id>` closes one nobody needs any more.
 - **`follows: <id>`** links a follow-up to the one before it, and `run` shows how that one turned out.
 - **`run:` on agent checks** names the script that prints the numbers. aftercheck shows it to the agent and never runs it.
+- **Ready for Windows.** The hooks `init` writes for Claude Code no longer need a shell, Codex gets its own Windows command, and
+  the commands that reopen a chat work in PowerShell. The tests now run on Windows and Mac as well as Linux.
 - **`scan --pick`** goes through the forgotten checks one by one and records the ones you choose.
 - Files that use the new fields need 0.5.0 or later: older versions report them as invalid.
 - **Worktrees see their main checkout's follow-ups.**

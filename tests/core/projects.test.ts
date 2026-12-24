@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import { listProjects } from "../../src/core/projects.js";
 import { resolveStore } from "../../src/core/store.js";
@@ -179,7 +180,7 @@ describe("session start with the private store", () => {
     expect(mayBeDue(env, new Date("2026-12-20T09:00:00Z"))).toBe(false);
     await cli("web", "done", "prices");
     expect(mayBeDue(env, NOW)).toBe(false);
-    const script = new URL("../../claude-plugin/scripts/session-start.mjs", import.meta.url).pathname;
+    const script = fileURLToPath(new URL("../../claude-plugin/scripts/session-start.mjs", import.meta.url));
     // An empty PATH: starting npx would fail, and starting nothing exits cleanly either way.
     const run = spawnSync(process.execPath, [script], { cwd: path.join(base, "web"), env: { ...env, PATH: "" }, encoding: "utf8" });
     expect([run.status, run.stdout, run.stderr]).toEqual([0, "", ""]);

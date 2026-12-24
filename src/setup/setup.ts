@@ -40,7 +40,9 @@ const GUARD_NAME = "aftercheck-guard.mjs";
 
 /** Where the follow-up guard goes. Plain `node` runs it in ~40 ms; through npx it took ~1 s per turn. */
 export function guardFile(hooksFile: string): string {
-  return path.join(path.dirname(hooksFile), "hooks", GUARD_NAME);
+  // A repo's settings are shared, so their paths are the same on every system.
+  const { join, dirname } = path.isAbsolute(hooksFile) ? path : path.posix;
+  return join(dirname(hooksFile), "hooks", GUARD_NAME);
 }
 
 export interface PlannedChange {
@@ -113,36 +115,49 @@ function keep(text: string): (existing: string | undefined) => Merged {
   return (existing) => (existing === undefined ? { text, changed: true } : { text: existing, changed: false });
 }
 
+/**
+ * Claude Code starts node itself, so this works the same on Windows, with or without Git Bash. The copied script starts
+ * aftercheck only in projects that use it, and never fails the session.
+ */
 function claudeHooks(options: SetupOptions, setup: HookSetup): HookSpec[] {
-  const guard = `"$CLAUDE_PROJECT_DIR/${guardFile(setup.file)}"`;
+  const guard = `\${CLAUDE_PROJECT_DIR}/${guardFile(setup.file)}`;
+  const start = options.sessionStartCommand
+    ? { command: options.sessionStartCommand }
+    : { command: "node", args: [guard, "session-start", "--format", "claude", ...options.cli.trim().split(/\s+/)] };
   return [
-    {
-      event: "SessionStart",
-      // Runs only in projects that use aftercheck, and never fails the session.
-      command: options.sessionStartCommand ?? `[ -d "$CLAUDE_PROJECT_DIR/.aftercheck" ] && ${options.cli} hook session-start || true`,
-      timeout: 30,
-      marker: "hook session-start",
-    },
-    // Stop runs after every turn, so it runs the copied script with plain node, not npx.
-    { event: setup.stop, command: `[ -f ${guard} ] && node ${guard} || true`, timeout: 10, marker: "aftercheck-guard" },
+    { event: "SessionStart", ...start, timeout: 30, markers: ["hook session-start", "aftercheck-guard"] },
+    { event: setup.stop, command: "node", args: [guard], timeout: 10, markers: ["aftercheck-guard"] },
   ];
+}
+
+/** In cmd.exe: runs the copied script if the repo has it. Without it, or outside git, it does nothing. */
+function windowsCommand(guard: string, args: string): string {
+  const file = `"%i/${guard}"`;
+  return `(for /f "delims=" %i in ('git rev-parse --show-toplevel 2^>nul') do @if exist ${file} node ${file} ${args}) & exit 0`;
 }
 
 /** The same two hooks for the other agents, which don't all say where the project is. */
 function projectHooks(agent: AgentSetup, setup: HookSetup, cli: string): HookSpec[] {
   const guard = guardFile(setup.file);
   const run = (when: string, command: string): string => `${setup.toRoot} && ${when} && ${command} --format ${agent.id} || true`;
+  const onWindows = (args: string): Pick<HookSpec, "commandWindows"> => (setup.hasWindowsCommand ? { commandWindows: windowsCommand(guard, args) } : {});
   return [
-    { event: "SessionStart", command: run("[ -d .aftercheck ]", `${cli} hook session-start`), timeout: 30 * setup.second, marker: "hook session-start" },
-    { event: setup.stop, command: run(`[ -f ${guard} ]`, `node ${guard}`), timeout: 10 * setup.second, marker: "aftercheck-guard" },
+    {
+      event: "SessionStart",
+      command: run("[ -d .aftercheck ]", `${cli} hook session-start`),
+      ...onWindows(`session-start --format ${agent.id} ${cli}`),
+      timeout: 30 * setup.second,
+      markers: ["hook session-start"],
+    },
+    { event: setup.stop, command: run(`[ -f ${guard} ]`, `node ${guard}`), ...onWindows(`--format ${agent.id}`), timeout: 10 * setup.second, markers: ["aftercheck-guard"] },
   ];
 }
 
 /** For every folder: the script decides whether there may be something to say before it starts aftercheck. */
 function userHooks(agent: AgentSetup, setup: HookSetup, guard: string, cli: string): HookSpec[] {
   return [
-    { event: "SessionStart", command: `node "${guard}" session-start --format ${agent.id} ${cli}`, timeout: 30 * setup.second, marker: "aftercheck" },
-    { event: setup.stop, command: `node "${guard}" --format ${agent.id}`, timeout: 10 * setup.second, marker: "aftercheck" },
+    { event: "SessionStart", command: `node "${guard}" session-start --format ${agent.id} ${cli}`, timeout: 30 * setup.second, markers: ["aftercheck"] },
+    { event: setup.stop, command: `node "${guard}" --format ${agent.id}`, timeout: 10 * setup.second, markers: ["aftercheck"] },
   ];
 }
 
@@ -182,7 +197,7 @@ export async function planSetup(root: string, options: SetupOptions): Promise<Se
     }
   }
 
-  const workflowFile = path.join(".github", "workflows", "aftercheck.yml");
+  const workflowFile = ".github/workflows/aftercheck.yml";
   const usesActions = existsSync(path.join(root, ".github", "workflows"));
   if (options.workflow === "always" || (options.workflow === "auto" && usesActions)) {
     await changes.add(workflowFile, "daily run that opens an issue per due follow-up", keep(options.workflowTemplate));
@@ -192,6 +207,9 @@ export async function planSetup(root: string, options: SetupOptions): Promise<Se
   }
 
   for (const agent of agents) if (agent.note && (options.mcp || (options.hooks && agent.hooks))) notes.push(agent.note);
+  if (options.hooks && agents.some((agent) => agent.id === "gemini" || agent.id === "antigravity")) {
+    notes.push("A repo's hooks for Gemini CLI and Antigravity need a Mac or Linux shell. On Windows, use: npx aftercheck init --private --agents gemini,antigravity");
+  }
   if (options.hooks && agents.some((agent) => agent.id === "claude")) {
     notes.push("If you also install the aftercheck Claude Code plugin, re-run with --no-hooks so the hooks don't run twice.");
   }

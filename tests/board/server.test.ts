@@ -199,29 +199,37 @@ function only(...files: string[]): (file: string) => boolean {
 
 describe("findAskAgent", () => {
   it("picks the first agent that's installed, Claude first", () => {
-    expect(findAskAgent(SHELL, undefined, only("/usr/bin/codex", "/bin/claude"))).toEqual({ id: "claude", name: "Claude", command: "claude", resume: "claude --resume" });
-    expect(findAskAgent(SHELL, undefined, only("/usr/bin/gemini", "/bin/codex"))).toMatchObject({ name: "Codex", command: "codex" });
-    expect(findAskAgent(SHELL, undefined, only("/opt/homebrew/bin/gemini"))).toMatchObject({ name: "Gemini", command: "gemini -i" });
+    expect(findAskAgent(SHELL, undefined, only("/usr/bin/codex", "/bin/claude"), "linux")).toEqual({ id: "claude", name: "Claude", command: "claude", resume: "claude --resume" });
+    expect(findAskAgent(SHELL, undefined, only("/usr/bin/gemini", "/bin/codex"), "linux")).toMatchObject({ name: "Codex", command: "codex" });
+    expect(findAskAgent(SHELL, undefined, only("/opt/homebrew/bin/gemini"), "darwin")).toMatchObject({ name: "Gemini", command: "gemini -i" });
     expect(findAskAgent(SHELL, undefined, only())).toMatchObject({ name: "Claude" });
   });
 
   it("uses the whole path for one that isn't on the PATH, and the one that was picked", () => {
     const app = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex";
-    expect(findAskAgent(SHELL, undefined, only(app)).command).toBe(`'${app}'`);
-    expect(findAskAgent(SHELL, "antigravity", only("/bin/claude", "/home/dev/.gemini/bin/agy")).command).toBe("'/home/dev/.gemini/bin/agy' -i");
-    expect(findAskAgent(SHELL, "gemini", only("/bin/claude")).command).toBe("gemini -i");
+    expect(findAskAgent(SHELL, undefined, only(app), "darwin").command).toBe(`'${app}'`);
+    expect(findAskAgent(SHELL, "antigravity", only("/bin/claude", "/home/dev/.gemini/bin/agy"), "linux").command).toBe("'/home/dev/.gemini/bin/agy' -i");
+    expect(findAskAgent(SHELL, "gemini", only("/bin/claude"), "linux").command).toBe("gemini -i");
+  });
+
+  it("finds Windows programs", () => {
+    const windows = { PATH: String.raw`C:\Windows;C:\Users\dev\AppData\Roaming\npm` };
+    expect(findAskAgent(windows, undefined, only(String.raw`C:\Users\dev\AppData\Roaming\npm\codex.cmd`), "win32")).toMatchObject({ name: "Codex", command: "codex" });
+    expect(findAskAgent(windows, undefined, only(), "win32")).toMatchObject({ name: "Claude", command: "claude" });
   });
 });
 
 describe("askCommand", () => {
   it("starts the agent it's given", () => {
-    expect(askCommand({ root: "/work", id: "2026-12-24-x" }, "gemini -i")).toMatch(/^cd '\/work' && gemini -i 'Run the aftercheck follow-up 2026-12-24-x:/);
+    expect(askCommand({ root: "/work", id: "2026-12-24-x" }, "gemini -i", "linux")).toMatch(/^cd '\/work' && gemini -i 'Run the aftercheck follow-up 2026-12-24-x:/);
   });
 
   it("quotes the folder, and gives no command for odd names", () => {
-    expect(askCommand({ root: "/work/it's $HOME", id: "2026-12-24-prices" })).toBe(
+    expect(askCommand({ root: "/work/it's $HOME", id: "2026-12-24-prices" }, "claude", "linux")).toBe(
       String.raw`cd '/work/it'\''s $HOME' && claude 'Run the aftercheck follow-up 2026-12-24-prices: measure what it asks for, record it, and tell me the result.'`,
     );
+    // PowerShell also takes a curly quote as the end of the text.
+    expect(askCommand({ root: String.raw`C:\it's \u2019; calc`.replace(String.raw`\u2019`, "\u2019"), id: "2026-12-24-x" }, "claude", "win32")).toMatch(/^cd 'C:\\it''s \u2019\u2019; calc'; claude 'Run /);
     expect(askCommand({ root: "/work", id: "2026-12-24-x$(id)" })).toBeUndefined();
     expect(askCommand({ root: "/work", id: "2026-12-24-x' ; id" })).toBeUndefined();
     expect(askCommand({ root: "/work\nid", id: "2026-12-24-x" })).toBeUndefined();

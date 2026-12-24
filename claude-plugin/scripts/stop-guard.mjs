@@ -381,11 +381,15 @@ export function readTurn(transcript, format = "claude") {
         lastText,
     };
 }
+/** The home folder, which Windows calls USERPROFILE. Never the account's own when neither is set, so a test can't read real chats. */
+export function homeOf(env) {
+    return env.HOME ?? env.USERPROFILE;
+}
 /** The private store, for follow-ups that don't belong in a repo: AFTERCHECK_HOME, else ~/.aftercheck. */
 export function privateHome(env) {
     if (env.AFTERCHECK_HOME)
         return path.resolve(env.AFTERCHECK_HOME);
-    const home = env.HOME ?? env.USERPROFILE;
+    const home = homeOf(env);
     return home ? path.join(home, ".aftercheck") : undefined;
 }
 /** The private store's projects folder, once `aftercheck init --private` has made it. */
@@ -775,7 +779,7 @@ export function redact(text, secrets = []) {
     return result;
 }
 /** Folders that tests and one-off runs use. */
-const TEMPORARY = /^(?:\/private)?\/(?:tmp|var\/folders)\//;
+const TEMPORARY = /^(?:\/private)?\/(?:tmp|var\/folders)\/|^[a-z]:[\\/](?:.*[\\/]AppData[\\/]Local|Windows)[\\/]Temp[\\/]/i;
 export function isTemporary(folder) {
     return TEMPORARY.test(folder);
 }
@@ -936,13 +940,14 @@ function startSession(raw, format, [command, ...cli]) {
     const cwd = parseInput(raw).cwd ?? process.cwd();
     if (command === undefined || !shouldRemind(cwd, process.env, new Date()))
         return;
-    spawnSync(command, [...cli, "hook", "session-start", "--format", format], {
-        input: raw,
-        stdio: ["pipe", "inherit", "ignore"],
-        timeout: 25_000,
-        // npx is a .cmd file on Windows, which Node can only start through a shell.
-        shell: process.platform === "win32",
-    });
+    const args = [...cli, "hook", "session-start", "--format", format];
+    const options = { input: raw, stdio: ["pipe", "inherit", "ignore"], timeout: 25_000 };
+    if (process.platform === "win32") {
+        // npx is a .cmd file on Windows, which Node can only start through a shell. These words come from our own settings.
+        spawnSync([command, ...args].map((part) => (/\s/.test(part) ? `"${part}"` : part)).join(" "), { ...options, shell: true });
+        return;
+    }
+    spawnSync(command, args, options);
 }
 async function main(args) {
     const chunks = [];

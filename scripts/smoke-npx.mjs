@@ -5,8 +5,12 @@ import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
+// npm and npx are .cmd files on Windows, which Node can only start through a shell. No argument here needs more than quotes.
+const shell = process.platform === "win32";
+const words = (args) => (shell ? args.map((arg) => (/[\s]/.test(arg) ? `"${arg}"` : arg)) : args);
 const work = mkdtempSync(path.join(tmpdir(), "aftercheck-smoke-"));
 const repo = path.join(work, "repo");
 mkdirSync(path.join(repo, ".git"), { recursive: true });
@@ -22,7 +26,7 @@ function step(name, fn) {
 
 try {
   const tarball = step("npm pack", () => {
-    const out = execFileSync("npm", ["pack", "--json", "--pack-destination", work], { cwd: root, encoding: "utf8" });
+    const out = execFileSync("npm", words(["pack", "--json", "--pack-destination", work]), { cwd: root, encoding: "utf8", shell });
     const [info] = JSON.parse(out);
     const files = info.files.map((file) => file.path);
     for (const needed of [
@@ -43,7 +47,8 @@ try {
     return path.join(work, info.filename);
   });
   const npx = (args, input) =>
-    execFileSync("npx", ["--yes", `--package=${tarball}`, "aftercheck", ...args], {
+    execFileSync("npx", words(["--yes", `--package=${tarball}`, "aftercheck", ...args]), {
+      shell,
       cwd: repo,
       encoding: "utf8",
       input,
@@ -96,7 +101,7 @@ try {
   });
   await new Promise((resolve, reject) => {
     process.stdout.write("- npx aftercheck mcp (initialize + tools/list) … ");
-    const child = spawn("npx", ["--yes", `--package=${tarball}`, "aftercheck", "mcp"], { cwd: repo });
+    const child = spawn("npx", words(["--yes", `--package=${tarball}`, "aftercheck", "mcp"]), { cwd: repo, shell });
     let output = "";
     child.stdout.on("data", (chunk) => {
       output += chunk;

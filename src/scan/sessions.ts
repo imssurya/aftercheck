@@ -8,7 +8,7 @@ import path from "node:path";
 import type { Readable } from "node:stream";
 import zlib from "node:zlib";
 import type { Env, Json, TurnEvent } from "../guard/stop-guard.js";
-import { blocksOf, callsRecordFollowup, isPrompt, isRecord, recordsFollowup, schedulesItself, TURN_EVENTS } from "../guard/stop-guard.js";
+import { blocksOf, callsRecordFollowup, homeOf, isPrompt, isRecord, recordsFollowup, schedulesItself, TURN_EVENTS } from "../guard/stop-guard.js";
 
 export type ScanAgent = "claude" | "codex" | "gemini";
 
@@ -104,11 +104,6 @@ function addEvent(turns: Turn[], { prompt, cwd, text, calls }: TurnEvent): void 
   if (!calls) return;
   if (callsRecordFollowup(calls)) turn.recorded = true;
   if (SHIPS.test(calls)) turn.shipped = true;
-}
-
-function homeOf(env: Env): string | undefined {
-  // Never the account's own home folder when HOME isn't set, so a test can't read real sessions.
-  return env.HOME ?? env.USERPROFILE;
 }
 
 /** The files in a folder that match and were touched since the cutoff. */

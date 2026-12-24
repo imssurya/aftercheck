@@ -28,7 +28,7 @@ export function parseAskAgent(name: string | undefined): string | undefined {
 
 function openInBrowser(url: string): void {
   const [command, args]: [string, string[]] =
-    process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["explorer.exe", [url]] : ["xdg-open", [url]];
+    process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["rundll32.exe", ["url.dll,FileProtocolHandler", url]] : ["xdg-open", [url]];
   // Without a browser to open (a server, a container) the printed address is enough.
   spawn(command, args, { stdio: "ignore", detached: true }).on("error", () => undefined).unref();
 }

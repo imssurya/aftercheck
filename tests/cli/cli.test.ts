@@ -196,12 +196,8 @@ describe("cli", () => {
 
     const settings = JSON.parse(await readFile(path.join(repo, ".claude/settings.json"), "utf8"));
     expect(settings.model).toBe("opus");
-    expect(settings.hooks.SessionStart[0].hooks[0].command).toBe(
-      '[ -d "$CLAUDE_PROJECT_DIR/.aftercheck" ] && npx --yes aftercheck@0 hook session-start || true',
-    );
-    expect(settings.hooks.Stop[0].hooks[0].command).toBe(
-      '[ -f "$CLAUDE_PROJECT_DIR/.claude/hooks/aftercheck-guard.mjs" ] && node "$CLAUDE_PROJECT_DIR/.claude/hooks/aftercheck-guard.mjs" || true',
-    );
+    expect(settings.hooks.SessionStart[0].hooks[0].args.slice(1)).toEqual(["session-start", "--format", "claude", "npx", "--yes", "aftercheck@0"]);
+    expect(settings.hooks.Stop[0].hooks[0]).toMatchObject({ command: "node", args: ["${CLAUDE_PROJECT_DIR}/.claude/hooks/aftercheck-guard.mjs"] });
     const guard = await readFile(path.join(repo, ".claude/hooks/aftercheck-guard.mjs"), "utf8");
     expect(guard).toMatch(/^\/\/ The aftercheck follow-up guard \(runs at the end of an agent's turn\), written by `aftercheck init`\./);
     expect(guard).toContain("export function stopGuard(");

@@ -248,8 +248,9 @@ describe("work that's only on this machine", () => {
 describe("resumeCommand", () => {
   it("reopens the chat in its own agent and folder", () => {
     const quoted = String.raw`cd '/home/dev/it'\''s here' && `;
-    expect(resumeCommand(from("claude"), {}, there)).toBe(`${quoted}claude --resume abc-1`);
-    expect(resumeCommand(from("gemini"), {}, there)).toBe(`${quoted}gemini --resume abc-1`);
+    expect(resumeCommand(from("claude"), {}, there, "linux")).toBe(`${quoted}claude --resume abc-1`);
+    expect(resumeCommand(from("gemini"), {}, there, "linux")).toBe(`${quoted}gemini --resume abc-1`);
+    expect(resumeCommand(from("claude"), {}, there, "win32")).toBe("cd '/home/dev/it''s here'; claude --resume abc-1");
     expect(resumeCommand(from("codex"), {}, there)).toMatch(/codex'? resume abc-1$/);
     expect(resumeCommand(from("antigravity"), {}, there)).toMatch(/agy'? --conversation abc-1$/);
   });

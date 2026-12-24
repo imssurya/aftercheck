@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
 import { parseFollowup } from "../src/core/store.js";
@@ -90,7 +91,7 @@ describe("package and integration files", () => {
   });
 
   it("ships a self-contained guard script in the plugin (rebuilt by npm run build)", () => {
-    const script = new URL("../claude-plugin/scripts/stop-guard.mjs", import.meta.url).pathname;
+    const script = fileURLToPath(new URL("../claude-plugin/scripts/stop-guard.mjs", import.meta.url));
     const imports = readFileSync(script, "utf8").match(/^import .+ from "([^"]+)";$/gm) ?? [];
     expect(imports.every((line) => /from "node:/.test(line))).toBe(true);
     // tmpdir() is behind a symlink on macOS (/var → /private/var): the script must still run.
