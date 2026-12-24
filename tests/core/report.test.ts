@@ -4,7 +4,7 @@ import { sampleReport } from "../helpers/report.js";
 
 describe("reports", () => {
   it("renders the Markdown issue body", () => {
-    const markdown = renderMarkdown(sampleReport());
+    const markdown = renderMarkdown(sampleReport(), { cli: "npx aftercheck" });
     expect(markdown).toMatchInlineSnapshot(`
       "<!-- aftercheck:id=2026-12-04-photos-still-load -->
       <!-- aftercheck:status=fail -->

@@ -94,6 +94,8 @@ A replay of a real run (Claude Code with the aftercheck plugin, Haiku, a repo wi
   agent stop the second time, so it can't loop.
 - It reads the agent's last message and the current turn of its session file; nothing leaves your machine. It takes
   about 40 ms.
+- With only your private list, it leaves chats alone that a script runs (`claude -p`, `codex exec`), because the script prints
+  the last answer. In a repo with its own `.aftercheck/` it acts there too.
 - `AFTERCHECK_GUARD=off` turns it off. `aftercheck hook stop --verbose` explains a decision.
 - The phrases it looks for are a list in [`src/guard/stop-guard.ts`](../src/guard/stop-guard.ts) with a test table;
   missed phrasings are easy first contributions.

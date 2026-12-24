@@ -2,6 +2,7 @@
 // package.json (run by `npm run build`; CI fails if the results aren't committed):
 // - claude-plugin/scripts/stop-guard.mjs: the compiled follow-up guard (no dependencies)
 // - claude-plugin/scripts/session-start.mjs: the SessionStart hook, pinned to this version
+// - which aftercheck the skill, the guard and the README tell people and agents to run: a beta's name that beta
 // - the version in plugin.json and server.json, and the pinned npx version in .mcp.json
 // The plugin directory wants exact package versions and hooks that don't run through a shell.
 //
@@ -16,10 +17,13 @@ const writeJson = (path, value) => write(path, `${JSON.stringify(value, null, 2)
 
 const { version } = JSON.parse(await read("package.json"));
 const pinned = `aftercheck@${version}`;
+const cli = version.includes("-") ? "npx aftercheck@next" : "npx aftercheck";
+const naming = (text) => text.replace(/\bnpx aftercheck(?:@next)?(?=[ `])/g, cli);
 
 await mkdir(new URL("claude-plugin/scripts/", root), { recursive: true });
 const guard = await read("dist/guard/stop-guard.js");
-await write("claude-plugin/scripts/stop-guard.mjs", `// Generated from src/guard/stop-guard.ts by \`npm run build\`. Do not edit.\n${guard}`);
+await write("claude-plugin/scripts/stop-guard.mjs", `// Generated from src/guard/stop-guard.ts by \`npm run build\`. Do not edit.\n${naming(guard)}`);
+for (const file of ["claude-plugin/skills/aftercheck/SKILL.md", "claude-plugin/README.md"]) await write(file, naming(await read(file)));
 
 await write(
   "claude-plugin/scripts/session-start.mjs",

@@ -1,6 +1,7 @@
 import { InvalidFollowupError } from "../core/actions.js";
 import { errorMessage } from "../core/redact.js";
 import { FollowupNotFoundError } from "../core/store.js";
+import { packageVersion } from "../core/version.js";
 import { createMcpServer, serveStdio } from "../mcp/protocol.js";
 import { createTools, SERVER_INSTRUCTIONS } from "../mcp/tools.js";
 import { addCommand } from "./commands/add.js";
@@ -19,7 +20,7 @@ import { scanCommand } from "./commands/scan.js";
 import { startCommand } from "./commands/start.js";
 import { doneCommand, dropCommand, snoozeCommand } from "./commands/update.js";
 import { sourcesCommand, validateCommand } from "./commands/validate.js";
-import { packageVersion, UsageError } from "./context.js";
+import { cliCommand, UsageError } from "./context.js";
 import type { CliIo } from "./context.js";
 
 type Command = (args: string[], io: CliIo) => Promise<number>;
@@ -61,8 +62,12 @@ const HELP_ALL = `Usage: aftercheck <command> [options]
   hook session-start | stop                  agent hooks: due follow-ups at start; the follow-up guard at stop
   mcp                                        start the MCP server (stdio)
 
-Options for every command: --json, --dir <path to .aftercheck>, --help
+Options: --help for every command; --json and --dir <path to .aftercheck> for the ones that list or change follow-ups
 Secrets come only from environment variables (aftercheck sources lists them).`;
+
+function helpFor(io: CliIo): string {
+  return HELP.replaceAll("npx aftercheck", cliCommand(io));
+}
 
 async function mcpCommand(args: string[], io: CliIo): Promise<number> {
   if (args.includes("--help") || args.includes("-h")) {
@@ -106,7 +111,7 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
 export async function main(argv: readonly string[], io: CliIo): Promise<number> {
   const [name, ...args] = argv;
   if (name === "help" || name === "--help" || name === "-h") {
-    io.stdout(`${args.includes("--all") ? HELP_ALL : HELP}\n`);
+    io.stdout(`${args.includes("--all") ? HELP_ALL : helpFor(io)}\n`);
     return 0;
   }
   if (name === "--version" || name === "-v" || name === "version") {
@@ -117,7 +122,7 @@ export async function main(argv: readonly string[], io: CliIo): Promise<number> 
   const isStart = name === undefined || name.startsWith("-");
   const command = isStart ? startCommand : COMMANDS[name];
   if (!command) {
-    io.stderr(`Unknown command "${name}".\n\n${HELP}\n`);
+    io.stderr(`Unknown command "${name}".\n\n${helpFor(io)}\n`);
     return 2;
   }
   try {

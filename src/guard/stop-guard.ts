@@ -19,6 +19,7 @@ import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 
 /** The agents whose hooks we answer, as `--format` names them. */
 export const HOOK_FORMATS = ["claude", "codex", "gemini", "antigravity"] as const;
@@ -422,7 +423,7 @@ export function readTurn(transcript: string, format: HookFormat = "claude"): Tur
   if (format !== "claude") return lastTurn(entries, TURN_EVENTS[format]);
   let start = -1;
   entries.forEach((entry, index) => {
-    if (isPrompt(entry)) start = index;
+    if (isPrompt(entry) && entry.isMeta !== true) start = index; // Claude Code adds a loaded skill's text as a user's.
   });
   const turn = entries.slice(start + 1).filter((entry) => entry.type === "assistant" && entry.isSidechain !== true);
   const prompt = entries[start];
@@ -446,14 +447,15 @@ export type Env = Readonly<Record<string, string | undefined>>;
 
 /** The home folder, which Windows calls USERPROFILE. Never the account's own when neither is set, so a test can't read real chats. */
 export function homeOf(env: Env): string | undefined {
-  return env.HOME ?? env.USERPROFILE;
+  // On Windows agents use USERPROFILE. HOME can be set there too, by Git or at work, to another folder.
+  return process.platform === "win32" ? (env.USERPROFILE ?? env.HOME) : (env.HOME ?? env.USERPROFILE);
 }
 
 /** The private store, for follow-ups that don't belong in a repo: AFTERCHECK_HOME, else ~/.aftercheck. */
 export function privateHome(env: Env): string | undefined {
-  if (env.AFTERCHECK_HOME) return path.resolve(env.AFTERCHECK_HOME);
+  if (env.AFTERCHECK_HOME) return fullPath(env.AFTERCHECK_HOME);
   const home = homeOf(env);
-  return home ? path.join(home, ".aftercheck") : undefined;
+  return home ? path.join(fullPath(home), ".aftercheck") : undefined;
 }
 
 /** The private store's projects folder, once `aftercheck init --private` has made it. */
@@ -463,9 +465,18 @@ export function privateProjects(env: Env): string | undefined {
   return projects && existsSync(projects) ? projects : undefined;
 }
 
-/** A full path, with the drive in capitals: Windows programs write the same folder as "c:\\shop" and "C:\\shop". */
+/** A full path, always spelled the same way: on Windows "c:\\shop" and "C:\\Shop" are one folder. */
 export function fullPath(file: string): string {
-  return path.resolve(file).replace(/^[a-z]:/, (drive) => drive.toUpperCase());
+  const full = path.resolve(file);
+  if (process.platform !== "win32") return full;
+  try {
+    // The disk's own spelling, unless that's another path: a link or a mapped drive.
+    const real = realpathSync.native(full);
+    if (real.toLowerCase() === full.toLowerCase()) return real;
+  } catch {
+    // It isn't there (any more).
+  }
+  return full.replace(/^[a-z]:/, (drive) => drive.toUpperCase());
 }
 
 function realPath(file: string): string {
@@ -496,7 +507,7 @@ function mainCheckoutOf(gitFile: string): string | undefined {
   try {
     const target = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(gitFile, "utf8"))?.[1];
     const checkout = target && /^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+$/.exec(path.resolve(path.dirname(gitFile), target))?.[1];
-    return checkout && existsSync(checkout) ? checkout : undefined;
+    return checkout && existsSync(checkout) ? fullPath(checkout) : undefined;
   } catch {
     return undefined; // .git is a folder: a normal checkout.
   }
@@ -517,7 +528,7 @@ export function placeOf(start: string): ProjectPlace {
 /** Finds a repo's own `.aftercheck/`, walking up from `start` to the git root. Never the private store itself. */
 export function findFollowupDir(start: string, env: Env = {}): string | undefined {
   const home = privateHome(env);
-  let current = path.resolve(start);
+  let current = fullPath(start);
   for (;;) {
     const candidate = path.join(current, ".aftercheck");
     if (candidate !== home && existsSync(candidate)) return candidate;
@@ -726,8 +737,11 @@ export function stopGuard(
   if (input.skip) return { block: false, why: input.skip };
   if (input.stop_hook_active === true) return { block: false, why: "Claude is already continuing after a stop hook" };
   if ((env.AFTERCHECK_GUARD ?? "").toLowerCase() === "off") return { block: false, why: "AFTERCHECK_GUARD=off" };
-  const dir = followupPlace(folderOf(input, env, { ...options, format }), env)?.dir;
-  if (!dir) return { block: false, why: "this project has no .aftercheck/ folder" };
+  const place = followupPlace(folderOf(input, env, { ...options, format }), env);
+  if (!place) return { block: false, why: "this project has no .aftercheck/ folder" };
+  // A private list is for the person's own chats. A script would print our answer instead of the one it asked for.
+  if (place.isPrivate && RUN_WITHOUT_CHAT.test(headOf(input.transcript_path))) return { block: false, why: "a script runs this chat" };
+  const { dir } = place;
 
   let turn: TurnSummary = { recorded: false, scheduled: false };
   if (input.transcript_path) {
@@ -800,13 +814,15 @@ const GIST = 150;
 
 /** Markdown as someone reads it. The cells of a table's row become a list. */
 export function readable(text: string): string {
-  return text
+  // Colours, links and other codes for a terminal are taken out: these texts get printed in one.
+  return stripVTControlCharacters(text)
     .replace(/^\s*\|(.*?)\|?\s*$/, (_row, cells: string) => cells.split("|").map((cell) => cell.trim()).filter(Boolean).join(", "))
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\*\*|__|`/g, "")
     .replace(/(^|[\s(])[*_](\S(?:[^*_]*\S)?)[*_](?=$|[\s).,:;!?])/g, "$1$2")
     .replace(/^#+\s*/, "")
     .replace(/\s+/g, " ")
+    .replace(/[\p{Cc}\p{Bidi_Control}]/gu, "")
     .trim();
 }
 
@@ -870,6 +886,8 @@ export function findYourTurn(message: string): TurnItem[] {
   return found.filter(({ text }) => text !== "" && !SAYS_NOTHING.test(text) && !(NOTHING.test(text) && text.length < 30)).slice(0, MAX_ITEMS);
 }
 
+const REPLACEMENT = "[redacted]";
+
 /** Token shapes worth hiding even when we don't know the exact value. */
 const TOKEN_PATTERNS: readonly RegExp[] = [
   /\bph[xc]_[A-Za-z0-9_-]{8,}/g, // PostHog keys
@@ -877,14 +895,22 @@ const TOKEN_PATTERNS: readonly RegExp[] = [
   /\bgh[pousr]_[A-Za-z0-9]{16,}/g, // GitHub tokens
   /\bgithub_pat_[A-Za-z0-9_]{16,}/g,
   /\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g, // OpenAI, Anthropic, Stripe
-  /\b(?:npm|sbp|sb_secret|sb_publishable|glpat|xox[abeprs])[-_][A-Za-z0-9_-]{10,}/g, // npm, Supabase, GitLab, Slack
+  /\bnpm_[A-Za-z0-9]{20,}/g, // "npm-publish-workflow" is a file.
+  /\b(?:sbp|sb_secret|sb_publishable|glpat|xox[abeprs]|xapp|whsec|hf|dop_v1)[-_][A-Za-z0-9_-]{10,}/g, // Supabase, GitLab, Slack, Stripe, Hugging Face, DigitalOcean
+  /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g, // SendGrid
+  /\bhttps:\/\/hooks\.slack\.com\/[\w/-]+/g,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
   /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, // AWS
   /\bAIza[A-Za-z0-9_-]{30,}/g, // Google
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?/g, // JSON web tokens
-  /\b(Bearer|Token)\s+[A-Za-z0-9._~+/=-]{8,}/gi,
 ];
 
-const REPLACEMENT = "[redacted]";
+/** Secrets that come after something worth keeping, which is the first group. */
+const NAMED_SECRETS: readonly RegExp[] = [
+  /\b((?:Bearer|Token)\s+)(?=[A-Za-z0-9._~+/=-]*\d|[A-Za-z0-9._~+/=-]{24})[A-Za-z0-9._~+/=-]{8,}/gi, // Not "token verification".
+  /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*:)[^\s/]+(?=@)/gi, // postgres://user:password@host
+  /(\b(?:[\w-]*[_-])?(?:api_?key|access_?key|private_?key|secret|secret_?key|token|password|passwd|pwd)\s*=\s*)(?:"[^"]+"|'[^']+'|[^\s"'`&,;)]{4,})/gi,
+];
 
 /** Hides API keys: the ones given, and anything that looks like one. */
 export function redact(text: string, secrets: readonly string[] = []): string {
@@ -893,10 +919,9 @@ export function redact(text: string, secrets: readonly string[] = []): string {
     if (secret.length >= 4) result = result.split(secret).join(REPLACEMENT);
   }
   for (const pattern of TOKEN_PATTERNS) {
-    result = result.replace(pattern, (match) =>
-      /^(bearer|token)\s/i.test(match) ? `${match.split(/\s+/)[0] ?? ""} ${REPLACEMENT}` : REPLACEMENT,
-    );
+    result = result.replace(pattern, REPLACEMENT);
   }
+  for (const pattern of NAMED_SECRETS) result = result.replace(pattern, `$1${REPLACEMENT}`);
   return result;
 }
 
@@ -941,8 +966,15 @@ export function saveTurn(env: Env, turn: SessionTurn): void {
   const items = turn.items.map(({ kind, text }) => ({ kind, text: redact(text) }));
   // Written next to it and moved into place, so a list is never read half-written.
   const draft = `${file}.${process.pid}`;
-  writeFileSync(draft, `${JSON.stringify({ ...turn, items }, null, 2)}\n`, { mode: 0o600 });
-  renameSync(draft, file);
+  const text = `${JSON.stringify({ ...turn, items }, null, 2)}\n`;
+  writeFileSync(draft, text, { mode: 0o600 });
+  try {
+    renameSync(draft, file);
+  } catch {
+    // Windows says no while another program, such as a virus scanner, looks at the file.
+    writeFileSync(file, text, { mode: 0o600 });
+    rmSync(draft, { force: true });
+  }
 }
 
 export function readTurnFile(file: string): SessionTurn | undefined {
@@ -964,6 +996,8 @@ const HEAD_BYTES = 256 * 1024;
 const FIRST_TIME = /"(?:timestamp|startTime|created_at)":\s*"([^"]+)"/;
 /** `claude -p` and the Agent SDK, and `codex exec`. */
 const RUN_BY_SCRIPT = /"entrypoint":\s*"sdk|"source":\s*"exec"/;
+/** Only `claude -p` and `codex exec`: an app made with the Agent SDK can have someone in the chat. */
+const RUN_WITHOUT_CHAT = /"entrypoint":\s*"sdk-cli"|"source":\s*"exec"/;
 
 function headOf(file: string | undefined): string {
   if (!file || !existsSync(file)) return "";

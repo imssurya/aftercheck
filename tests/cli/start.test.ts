@@ -1,7 +1,9 @@
 /** `npx aftercheck` and `aftercheck remove`, in a made-up home folder. */
-import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { chmod, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { packageVersion } from "../../src/core/version.js";
 import type { RunProgram } from "../../src/setup/connect.js";
 import { releaseOf } from "../../src/setup/connect.js";
 import { runCli } from "../helpers/cli.js";
@@ -40,20 +42,27 @@ async function homeWith(files: Record<string, string> = {}, answer: Partial<Retu
   const run: RunProgram = (program, args) => {
     expect(path.basename(program)).toMatch(/^claude(?:\.exe)?$/);
     const [, command, id = ""] = args;
-    if (command === "list") return { ok: true, stdout: JSON.stringify([...plugins].map((name) => ({ id: name, scope: "user" }))), stderr: "" };
     ran.push(args.join(" "));
     const ok = answer.ok ?? true;
     if (ok && command === "install") plugins.add(id);
     if (ok && command === "uninstall") plugins.delete(id);
+    mkdirSync(path.join(home, ".claude/plugins"), { recursive: true });
+    writeFileSync(path.join(home, NOTE), installed(...plugins));
     return { ok, stdout: "", stderr: "", ...answer };
   };
   const env = { HOME: home, PATH: path.join(home, "bin"), NO_COLOR: "1" };
   return { home, ran, cli: (args, options) => runCli(args, { cwd: home, now: NOW, env, run, ...options }) };
 }
 
+const NOTE = ".claude/plugins/installed_plugins.json";
+
 /** Claude Code's own note of what's installed. */
-function installed(id: string): string {
-  return JSON.stringify({ version: 2, plugins: { [id]: [{ scope: "user", installPath: "/x" }] } });
+function installed(...ids: string[]): string {
+  return note(packageVersion(), ...ids);
+}
+
+function note(version: string, ...ids: string[]): string {
+  return JSON.stringify({ version: 2, plugins: Object.fromEntries(ids.map((id) => [id, [{ scope: "user", installPath: "/x", version }]])) });
 }
 
 /** Answers questions in order, and remembers them. */
@@ -109,7 +118,7 @@ describe("npx aftercheck", () => {
     const run = await cli([], answers("y"));
     expect(run.code).toBe(0);
     expect(run.stdout).toContain("aftercheck is now in Claude Code and Codex.");
-    expect(ran).toEqual(["plugin marketplace add imssurya/aftercheck", "plugin install aftercheck@aftercheck"]);
+    expect(ran).toEqual([`plugin marketplace add ${releaseOf(packageVersion()).marketplace}`, "plugin install aftercheck@aftercheck"]);
     expect(await readFile(path.join(home, ".codex/hooks.json"), "utf8")).toContain("aftercheck-guard.mjs");
     const list = await cli([]);
     expect(list.stdout).toMatch(/Your turn\n- Test the photo upload on a phone\./);
@@ -141,6 +150,56 @@ describe("npx aftercheck", () => {
     expect(run.stdout).toContain("  /plugin install aftercheck@aftercheck");
   });
 
+  it("puts this version in the place of an older one, which can't keep the list", async () => {
+    const { cli, ran } = await homeWith({ [NOTE]: note("0.3.2", "aftercheck@aftercheck") });
+    expect((await cli([], answers("y"))).stdout).toContain("aftercheck is now in Claude Code.");
+    expect(ran).toEqual([
+      "plugin uninstall aftercheck@aftercheck",
+      "plugin marketplace remove aftercheck",
+      `plugin marketplace add ${releaseOf(packageVersion()).marketplace}`,
+      "plugin install aftercheck@aftercheck",
+    ]);
+  });
+
+  it("offers to move the settings on from another beta", async () => {
+    const { home, cli } = await homeWith({ [NOTE]: installed("aftercheck@aftercheck"), ".codex/config.toml": "" });
+    await cli(["--yes"]);
+    const pin = releaseOf(packageVersion()).cli.split(" ").at(-1) ?? "";
+    const files = [".codex/hooks.json", ".codex/config.toml"].map((file) => path.join(home, file));
+    const before = await Promise.all(files.map((file) => readFile(file, "utf8")));
+    await Promise.all(files.map((file, index) => writeFile(file, (before[index] ?? "").replaceAll(pin, "aftercheck@0.5.0-beta.0"))));
+    expect((await cli([])).stdout).toContain("Codex has an older aftercheck. To update it: npx aftercheck --yes");
+    expect((await cli(["--yes"])).stdout).toContain("aftercheck is now in Codex.");
+    expect(await Promise.all(files.map((file) => readFile(file, "utf8")))).toEqual(before);
+  });
+
+  it("keeps what an agent wrote in its settings while the question was open", async () => {
+    const { home, cli } = await homeWith({ ".codex/config.toml": 'model = "o5"\n' });
+    const config = path.join(home, ".codex/config.toml");
+    const ask = async (): Promise<string> => {
+      await writeFile(config, 'model = "o5"\n\n[projects."/work/shop"]\ntrust_level = "trusted"\n');
+      return "y";
+    };
+    await cli([], { ask, isTTY: true });
+    expect(await readFile(config, "utf8")).toMatch(/trust_level = "trusted"[^]*\[mcp_servers\.aftercheck\]/);
+  });
+
+  it("leaves out an agent whose settings it can't change, and sets up the others", async () => {
+    const { home, cli } = await homeWith({ ".codex/hooks.json": "{ // mine\n}", ".gemini/config/x": "" });
+    const run = await cli(["--yes"]);
+    expect(run.code).toBe(1);
+    expect(run.stdout).toContain("aftercheck is now in Claude Code and Antigravity");
+    expect(run.stdout).toMatch(/Codex isn't connected yet: .*hooks\.json is not valid JSON/);
+    expect(await readdir(path.join(home, ".codex"))).toEqual(["hooks.json"]);
+    expect((await cli([])).stdout).toContain("Not in Codex yet.");
+  });
+
+  it("wants --yes or --json, not both", async () => {
+    const { home, cli } = await homeWith();
+    expect((await cli(["--yes", "--json"])).stderr).toContain("not both");
+    expect(await readdir(home)).not.toContain(".aftercheck");
+  });
+
   it("a beta names its own version, because 0 is the newest release", () => {
     expect(releaseOf("0.5.0")).toEqual({ cli: "npx --yes aftercheck@0", marketplace: "imssurya/aftercheck" });
     expect(releaseOf("0.5.0-beta.1")).toEqual({ cli: "npx --yes aftercheck@0.5.0-beta.1", marketplace: "imssurya/aftercheck#v0.5.0-beta.1" });
@@ -165,7 +224,7 @@ describe("aftercheck remove", () => {
     const run = await cli(["remove"]);
     expect(run.stdout).toContain("Your list stays in .aftercheck.");
     expect(ran.slice(2)).toEqual(["plugin uninstall aftercheck@aftercheck", "plugin marketplace remove aftercheck"]);
-    const after = Object.entries(await snapshot(home)).filter(([file]) => !file.startsWith(".aftercheck"));
+    const after = Object.entries(await snapshot(home)).filter(([file]) => !file.startsWith(".aftercheck") && file !== path.normalize(NOTE));
     expect(Object.fromEntries(after)).toEqual(before);
     expect((await cli(["remove"])).stdout).toContain("aftercheck isn't in any agent's own settings");
   });
@@ -178,6 +237,33 @@ describe("aftercheck remove", () => {
     await cli(["remove"]);
     expect(await readFile(config, "utf8")).toBe('[tui]\ntheme = "dark"\n');
     expect(await readdir(path.join(home, ".codex"))).toEqual(["config.toml", "x"]);
+  });
+
+  it("keeps comments that came after its own part, Windows line endings, and files behind a link", async () => {
+    const { home, cli } = await homeWith({ ".codex/config.toml": 'model = "o5"\r\n', "dotfiles/hooks.json": "{}\n" });
+    await symlink(path.join(home, "dotfiles/hooks.json"), path.join(home, ".codex/hooks.json"));
+    await cli(["--yes"]);
+    const config = path.join(home, ".codex/config.toml");
+    const installedText = await readFile(config, "utf8");
+    expect(installedText.replaceAll("\r\n", "")).not.toContain("\n");
+    await writeFile(config, `${installedText}\r\n# Work database. Ask Sam first.\r\n[mcp_servers.db]\r\ncommand = "db"\r\n`);
+    expect((await cli(["remove"])).code).toBe(0);
+    expect(await readFile(config, "utf8")).toBe('model = "o5"\r\n\r\n# Work database. Ask Sam first.\r\n[mcp_servers.db]\r\ncommand = "db"\r\n');
+    expect(await readFile(path.join(home, "dotfiles/hooks.json"), "utf8")).toBe("{}\n");
+  });
+
+  it("says so when it can't take something out, and takes out the rest", async () => {
+    const { home, cli } = await homeWith({ ".codex/x": "", ".gemini/config/x": "" });
+    await cli(["--yes"]);
+    const servers = path.join(home, ".gemini/config/mcp_config.json");
+    await writeFile(servers, `// my servers\n${await readFile(servers, "utf8")}`);
+    const run = await cli(["remove"], { env: { HOME: home, USERPROFILE: home, PATH: "", NO_COLOR: "1" } });
+    expect(run.code).toBe(1);
+    expect(run.stdout).toContain("/plugin uninstall aftercheck@aftercheck");
+    expect(run.stdout).toMatch(/Antigravity CLI: .*mcp_config\.json is not valid JSON/);
+    expect(run.stdout).not.toContain("Removed.");
+    expect(await readdir(path.join(home, ".codex"))).toEqual(["x"]);
+    expect(await readdir(path.join(home, ".gemini/config"))).toContain("hooks.json");
   });
 
   it("deletes the list only when asked twice, and nothing in it that isn't aftercheck's", async () => {

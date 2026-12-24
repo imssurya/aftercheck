@@ -2,6 +2,8 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { COMMANDS } from "../../src/cli/main.js";
+import { packageVersion } from "../../src/core/version.js";
+import { releaseOf } from "../../src/setup/connect.js";
 import { runCli } from "../helpers/cli.js";
 import { fixtureFetch } from "../helpers/fixture-fetch.js";
 import { tempFolder, tempRepo } from "../helpers/temp.js";
@@ -40,7 +42,7 @@ describe("cli", () => {
     // Every command is in the long help, by one of its names.
     for (const name of Object.keys(COMMANDS).filter((command) => !["ls", "close"].includes(command))) expect(all.stdout).toMatch(new RegExp(`^ {2}${name}\\b`, "m"));
     const version = await runCli(["--version"], { cwd: repo });
-    expect(version.stdout).toMatch(/^\d+\.\d+\.\d+\n$/);
+    expect(version.stdout).toMatch(/^\d+\.\d+\.\d+(?:-[\w.]+)?\n$/);
     const unknown = await runCli(["frobnicate"], { cwd: repo });
     expect(unknown.code).toBe(2);
     expect(unknown.stderr).toContain('Unknown command "frobnicate"');
@@ -196,13 +198,18 @@ describe("cli", () => {
     expect(first.stdout).toMatch(/create\s+\.mcp\.json/);
     expect(first.stdout).toMatch(/create\s+\.github\/workflows\/aftercheck\.yml/);
 
+    // In the home folder, these hooks would run in every project, without the script they start.
+    const atHome = await runCli(["init", "--dry-run"], { cwd: repo, env: { HOME: repo } });
+    expect(atHome).toMatchObject({ code: 2, stdout: "" });
+    expect(atHome.stderr).toContain("This is your home folder");
+
     const second = await runCli(["init", "--snippet", "AGENTS.md", "--json"], { cwd: repo });
     const actions = JSON.parse(second.stdout).changes.map((item: { action: string }) => item.action);
     expect(new Set(actions)).toEqual(new Set(["unchanged"]));
 
     const settings = JSON.parse(await readFile(path.join(repo, ".claude/settings.json"), "utf8"));
     expect(settings.model).toBe("opus");
-    expect(settings.hooks.SessionStart[0].hooks[0].args.slice(1)).toEqual(["session-start", "--format", "claude", "npx", "--yes", "aftercheck@0"]);
+    expect(settings.hooks.SessionStart[0].hooks[0].args.slice(1)).toEqual(["session-start", "--format", "claude", ...releaseOf(packageVersion()).cli.split(" ")]);
     expect(settings.hooks.Stop[0].hooks[0]).toMatchObject({ command: "node", args: ["${CLAUDE_PROJECT_DIR}/.claude/hooks/aftercheck-guard.mjs"] });
     const guard = await readFile(path.join(repo, ".claude/hooks/aftercheck-guard.mjs"), "utf8");
     expect(guard).toMatch(/^\/\/ The aftercheck follow-up guard \(runs at the end of an agent's turn\), written by `aftercheck init`\./);

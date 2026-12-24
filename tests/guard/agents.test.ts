@@ -146,7 +146,7 @@ describe("the installed script", () => {
   });
 
   function run(args: string[], input: unknown, home: string): string {
-    return execFileSync(process.execPath, [script, ...args], { input: JSON.stringify(input), encoding: "utf8", env: { HOME: home, PATH: process.env.PATH } });
+    return execFileSync(process.execPath, [script, ...args], { input: JSON.stringify(input), encoding: "utf8", env: { HOME: home, USERPROFILE: home, PATH: process.env.PATH } });
   }
 
   it("reads --format", async () => {

@@ -82,7 +82,7 @@ describe("store", () => {
       "2026-12-06-t",
     );
     expect(text).toMatch(/^# yaml-language-server: \$schema=https:\/\/unpkg\.com\/aftercheck@0\/schema\/followup\.schema\.json\n/);
-    expect(text).toContain("npx aftercheck done 2026-12-06-t");
+    expect(text).toMatch(/npx aftercheck(?:@next)? done 2026-12-06-t/);
     expect(text.split("\n").filter((line) => /^\w/.test(line))).toEqual(["title: T", "due: 2026-12-11", "expect: E", "checks:", "status: open"]);
     expect(text).toContain("funnel: [a, b]");
   });

@@ -77,7 +77,10 @@ export function shellQuote(text: string, platform: Platform = process.platform):
 
 /** Windows' own PowerShell doesn't know `&&`. A `;` works there and in Git Bash. */
 function inFolder(folder: string, command: string, platform: Platform): string {
-  return `cd ${shellQuote(folder, platform)}${platform === "win32" ? ";" : " &&"} ${command}`;
+  if (platform !== "win32") return `cd ${shellQuote(folder, platform)} && ${command}`;
+  // PowerShell's `cd` takes [ ] in a name for a pattern, also between quotes.
+  const cd = /[[\]]/.test(folder) ? "Set-Location -LiteralPath" : "cd";
+  return `${cd} ${shellQuote(folder, platform)}; ${command}`;
 }
 
 function commandsOf({ id, name, flags }: KnownAgent, program: string): AskAgent {

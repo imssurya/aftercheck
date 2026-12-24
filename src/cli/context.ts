@@ -1,11 +1,11 @@
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import { localDate } from "../core/dates.js";
 import { rememberRepo } from "../core/projects.js";
 import { loadFollowups, resolveStore } from "../core/store.js";
 import type { LoadResult, Store } from "../core/store.js";
 import { homeOf } from "../guard/stop-guard.js";
-import { isPrerelease, releaseOf } from "../setup/connect.js";
+import { inThisVersion, packageVersion } from "../core/version.js";
+import { releaseOf } from "../setup/connect.js";
 import type { RunProgram } from "../setup/connect.js";
 
 /** Everything a command touches from the outside world, so tests can fake it. */
@@ -57,11 +57,6 @@ export class UsageError extends Error {
   override readonly name = "UsageError";
 }
 
-export function packageVersion(): string {
-  const raw: unknown = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
-  return typeof raw === "object" && raw !== null && "version" in raw ? String(raw.version) : "0.0.0";
-}
-
 /** How to invoke this CLI in hints: AFTERCHECK_CLI, else a local checkout's path, else npx. */
 export function cliCommand(io: CliIo): string {
   if (io.env.AFTERCHECK_CLI) return io.env.AFTERCHECK_CLI;
@@ -69,7 +64,7 @@ export function cliCommand(io: CliIo): string {
   if (script && /[\\/]dist[\\/]cli\.js$/.test(script) && !/[\\/]node_modules[\\/]/.test(script)) {
     return `node ${path.resolve(script)}`;
   }
-  return isPrerelease(packageVersion()) ? "npx aftercheck@next" : "npx aftercheck";
+  return inThisVersion("npx aftercheck");
 }
 
 /** How hooks and tools should start us: a checkout starts itself, else npx fetches this release. */

@@ -8,6 +8,7 @@ import { DATE_PATTERN } from "./dates.js";
 import { followupSchema, formatIssues, withoutNulls } from "./schema.js";
 import type { Followup } from "./schema.js";
 import type { LoadedFollowup } from "./types.js";
+import { inThisVersion } from "./version.js";
 
 export const FOLLOWUP_DIR = ".aftercheck";
 export const SCHEMA_URL = "https://unpkg.com/aftercheck@0/schema/followup.schema.json";
@@ -89,7 +90,9 @@ export async function resolveStore(options: ResolveOptions): Promise<Store> {
   }
   const place = placeOf(cwd);
   const found = followupPlace(cwd, env);
-  const isOwn = found !== undefined && !found.isPrivate && !path.relative(place.root, found.dir).startsWith("..");
+  const relative = found ? path.relative(place.root, found.dir) : "";
+  // To another drive, Windows has no relative path.
+  const isOwn = found !== undefined && !found.isPrivate && !relative.startsWith("..") && !path.isAbsolute(relative);
   if (found && !found.isPrivate && (isOwn || !options.forNew || !place.isGit)) {
     return { dir: found.dir, root: path.dirname(found.dir), exists: true, isPrivate: false };
   }
@@ -229,8 +232,8 @@ export function renderFollowup(content: Readonly<Record<string, unknown>>, id: s
   compactShortLists(doc);
   const header = [
     `# yaml-language-server: $schema=${SCHEMA_URL}`,
-    `# aftercheck follow-up. Run its checks: npx aftercheck run ${id}`,
-    `# Close it: npx aftercheck done ${id} --note "what happened"`,
+    inThisVersion(`# aftercheck follow-up. Run its checks: npx aftercheck run ${id}`),
+    inThisVersion(`# Close it: npx aftercheck done ${id} --note "what happened"`),
   ].join("\n");
   return `${header}\n${doc.toString({ lineWidth: 0, flowCollectionPadding: false })}`;
 }

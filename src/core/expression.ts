@@ -12,6 +12,11 @@ export class ExpressionError extends Error {
   override readonly name = "ExpressionError";
 }
 
+/** 18.9% as 0.189, where dividing alone gives 0.18899999999999997. */
+export function fromPercent(percent: number): number {
+  return Number((percent / 100).toPrecision(15));
+}
+
 type Token =
   | { kind: "number"; value: number }
   | { kind: "ident"; value: string }
@@ -60,7 +65,7 @@ function tokenize(source: string): Token[] {
     const numberMatch = /^(\d+(\.\d+)?|\.\d+)(%?)/.exec(source.slice(index));
     if (numberMatch) {
       const raw = Number(numberMatch[1]);
-      tokens.push({ kind: "number", value: numberMatch[3] === "%" ? raw / 100 : raw });
+      tokens.push({ kind: "number", value: numberMatch[3] === "%" ? fromPercent(raw) : raw });
       index += numberMatch[0].length;
       continue;
     }

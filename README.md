@@ -87,7 +87,7 @@ Nothing is written in your repos. `npx aftercheck remove` takes it all out and l
 list stays, unless you add `--with-list`.
 
 **Private:** there's no account, no server and no tracking. Your chats are read on your computer, and aftercheck sends them
-nowhere. Your agent sees the lines for the project it's in. Anything that looks like a key is blanked out.
+nowhere. Your agent sees the lines for the project it's in. Common kinds of keys and passwords are blanked out.
 [More on privacy](docs/privacy.md).
 
 ## For a team, in the repo

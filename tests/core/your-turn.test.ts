@@ -206,6 +206,16 @@ describe("work that's only on this machine", () => {
     expect(describeGit(shop, state, NOW)).toMatchObject({ kind: "git", text: "feat/upload: 2 commits not pushed, 1 changed file not committed", at: "2026-12-21T10:00:00.000Z" });
   });
 
+  it("stays on the list when the project's chats left nothing", SLOW, async () => {
+    git(shop, "init", "-q", "-b", "main");
+    git(shop, "add", "readme");
+    git(shop, "commit", "-qm", "one");
+    git(shop, "update-ref", "refs/remotes/origin/main", "HEAD");
+    git(shop, "commit", "-qm", "two", "--allow-empty");
+    saveTurn(env, { agent: "claude", session: "quiet", root: shop, cwd: shop, at: ago(DAY), startedAt: ago(DAY), items: [] });
+    expect((await loadYourTurn({ env, now: NOW })).map(({ text }) => text)).toEqual(["main: 1 commit not pushed"]);
+  });
+
   it("has nothing to push in a repo without a remote, and nothing to say outside a repo", SLOW, async () => {
     expect(await gitState(shop)).toBeUndefined();
     git(shop, "init", "-q", "-b", "main");
@@ -251,6 +261,8 @@ describe("resumeCommand", () => {
     expect(resumeCommand(from("claude"), {}, there, "linux")).toBe(`${quoted}claude --resume abc-1`);
     expect(resumeCommand(from("gemini"), {}, there, "linux")).toBe(`${quoted}gemini --resume abc-1`);
     expect(resumeCommand(from("claude"), {}, there, "win32")).toBe("cd '/home/dev/it''s here'; claude --resume abc-1");
+    const brackets = { from: { agent: "claude" as const, session: "abc-1", cwd: String.raw`C:\[2026] Shop` } };
+    expect(resumeCommand(brackets, {}, there, "win32")).toBe(String.raw`Set-Location -LiteralPath 'C:\[2026] Shop'; claude --resume abc-1`);
     expect(resumeCommand(from("codex"), {}, there)).toMatch(/codex'? resume abc-1$/);
     expect(resumeCommand(from("antigravity"), {}, there)).toMatch(/agy'? --conversation abc-1$/);
   });

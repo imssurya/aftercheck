@@ -148,7 +148,7 @@ function putOffIn({ agent, id, turns }: Session, since: Date, now: Date, wasBack
         isEarlier: isPast && (index < turns.length - 1 || wasBack(turn.at)),
         agent,
         session: id,
-        project: path.basename(cwd),
+        project: path.basename(projectOf(cwd)),
         cwd,
       },
     ];
@@ -189,7 +189,7 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
   });
   const forgotten = unrecorded(putOff.toSorted((a, b) => b.check.at.localeCompare(a.check.at)));
 
-  const said = mergeTurns(ends, now).map((item) => ({ ...item, text: redact(item.text) }));
+  const said = mergeTurns(ends, now, since).map((item) => ({ ...item, text: redact(item.text) }));
   const roots = ends.filter(({ startedAt }) => startedAt !== undefined).map(({ root }) => root);
   const mine = await withoutClosed([...said, ...(await unpushedIn(roots, now))], env);
   const checks = forgotten.filter(({ confidence }) => confidence === "likely").map(asLeftItem);

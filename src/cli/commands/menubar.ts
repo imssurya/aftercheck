@@ -5,8 +5,9 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { packageVersion } from "../../core/version.js";
 import { parseCommandArgs } from "../args.js";
-import { createContext, packageVersion, relativePath, UsageError } from "../context.js";
+import { createContext, relativePath, UsageError } from "../context.js";
 import type { CliIo, CommandContext } from "../context.js";
 import { parseAskAgent } from "./board.js";
 

@@ -1,4 +1,5 @@
 import { recordResult } from "../../core/actions.js";
+import { fromPercent } from "../../core/expression.js";
 import { storeWith } from "../../core/projects.js";
 import { renderText } from "../../core/report.js";
 import { runFollowup } from "../../core/runner.js";
@@ -19,7 +20,7 @@ const USAGE = `aftercheck record <id> --value <name>=<number> [--value …] --ev
 export function parseValue(text: string): [string, number] {
   const match = /^\s*([A-Za-z_]\w*)\s*=\s*(-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*(%?)\s*$/i.exec(text);
   if (!match?.[1] || !match[2]) throw new UsageError(`--value takes <name>=<number>, e.g. --value after=69 (got "${text}")`);
-  return [match[1], match[3] ? Number(match[2]) / 100 : Number(match[2])];
+  return [match[1], match[3] ? fromPercent(Number(match[2])) : Number(match[2])];
 }
 
 export async function recordCommand(args: string[], io: CliIo): Promise<number> {

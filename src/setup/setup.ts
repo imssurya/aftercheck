@@ -3,8 +3,9 @@
  * --dry-run can show them), then writes them.
  */
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { inThisVersion } from "../core/version.js";
 import type { Env } from "../guard/stop-guard.js";
 import { AGENTS, detectAgents } from "./agents.js";
 import type { AgentId, AgentSetup, HookSetup, InstructionFile, McpTarget } from "./agents.js";
@@ -72,39 +73,89 @@ export interface SetupPlan {
   notes: string[];
 }
 
+/** An agent that was left as it is, and why. */
+export interface SetupProblem {
+  agent: AgentSetup;
+  message: string;
+}
+
+export interface UserPlan {
+  changes: PlannedChange[];
+  notes: string[];
+  problems: SetupProblem[];
+}
+
+/** Nothing only when it isn't there. A file that can't be read must not be taken for a new one, and overwritten. */
 async function readIfExists(file: string): Promise<string | undefined> {
   try {
     return await readFile(file, "utf8");
-  } catch {
-    return undefined;
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? String(error.code) : "";
+    if (code === "ENOENT") return undefined;
+    throw new SetupError(`${file} can't be read (${code || String(error)}).`);
   }
+}
+
+/** Edits work on "\n". A file with Windows line endings gets its own back. */
+function lineEndingsOf(existing: string | undefined): { plain: string | undefined; back: (text: string) => string } {
+  if (!existing?.includes("\r\n")) return { plain: existing, back: (text) => text };
+  return { plain: existing.replaceAll("\r\n", "\n"), back: (text) => text.replaceAll("\n", "\r\n") };
+}
+
+/** A beta's settings name that beta. Any other version replaces the name, or that beta would stay there for good. */
+const BETA_PIN = /\baftercheck@\d[\w.]*-[\w.-]*\w/g;
+
+/** Is this file set up for a beta that isn't the version we're running? */
+export function hasOtherBeta(text: string, cli: string): boolean {
+  return (text.match(BETA_PIN) ?? []).some((pin) => !cli.split(/\s+/).includes(pin));
 }
 
 /** Collects the changes. Two changes to one file (Gemini CLI keeps hooks and MCP servers together) build on each other. */
 class Changes {
-  readonly list: PlannedChange[] = [];
-  readonly #planned = new Map<string, string | undefined>();
+  list: PlannedChange[] = [];
+  #planned = new Map<string, string | undefined>();
 
   constructor(readonly root: string) {}
 
+  /** Plans everything for one agent, or nothing: its settings file may be one we can't change. Returns why. */
+  async attempt(plan: () => Promise<void>): Promise<string | undefined> {
+    const before = { list: [...this.list], planned: new Map(this.#planned) };
+    try {
+      await plan();
+      return undefined;
+    } catch (error) {
+      if (!(error instanceof SetupError)) throw error;
+      this.list = before.list;
+      this.#planned = before.planned;
+      return error.message;
+    }
+  }
+
+  async #read(file: string): Promise<string | undefined> {
+    return this.#planned.has(file) ? this.#planned.get(file) : readIfExists(file);
+  }
+
   async add(file: string, what: string, merge: (existing: string | undefined) => Merged): Promise<void> {
     const target = path.resolve(this.root, file);
-    const existing = this.#planned.get(target) ?? (await readIfExists(target));
-    const merged = merge(existing);
+    const existing = await this.#read(target);
+    const { plain, back } = lineEndingsOf(existing);
+    const merged = merge(plain);
     if (!merged.changed) {
       this.list.push({ file, what, action: "unchanged" });
       return;
     }
-    this.#planned.set(target, merged.text);
-    this.list.push({ file, what, action: existing === undefined ? "create" : "update", text: merged.text });
+    const text = back(merged.text);
+    this.#planned.set(target, text);
+    this.list.push({ file, what, action: existing === undefined ? "create" : "update", text });
   }
 
   /** Changes a file that's there. What `edit` gives back is the new content, or nothing to delete the file. */
   async remove(file: string, what: string, edit: (existing: string) => string | undefined): Promise<void> {
-    const existing = this.#planned.has(file) ? this.#planned.get(file) : await readIfExists(file);
-    if (existing === undefined) return;
-    const text = edit(existing);
-    if (text === existing) return;
+    const { plain, back } = lineEndingsOf(await this.#read(file));
+    if (plain === undefined) return;
+    const edited = edit(plain);
+    if (edited === plain) return;
+    const text = edited === undefined ? undefined : back(edited);
     this.#planned.set(file, text);
     this.list.push(text === undefined ? { file, what, action: "delete" } : { file, what, action: "update", text });
   }
@@ -118,7 +169,7 @@ class Changes {
     const args = [...rest, "mcp"];
     await this.add(file, `MCP server (${agent.name})`, (existing) =>
       target.format === "toml"
-        ? mergeTomlServer(existing, { name: "aftercheck", command, args })
+        ? mergeTomlServer(existing, { file, name: "aftercheck", command, args })
         : mergeJsonServer(existing, { file, key: target.key, name: "aftercheck", server: { ...target.extra, command, args } }),
     );
   }
@@ -229,7 +280,7 @@ export async function planSetup(root: string, options: SetupOptions): Promise<Se
 
   for (const agent of agents) if (agent.note && (options.mcp || (options.hooks && agent.hooks))) notes.push(agent.note);
   if (options.hooks && agents.some((agent) => agent.id === "gemini" || agent.id === "antigravity")) {
-    notes.push("A repo's hooks for Gemini CLI and Antigravity need a Mac or Linux shell. On Windows, use: npx aftercheck init --private --agents gemini,antigravity");
+    notes.push(inThisVersion("A repo's hooks for Gemini CLI and Antigravity need a Mac or Linux shell. On Windows, use: npx aftercheck init --private --agents gemini,antigravity"));
   }
   if (options.hooks && agents.some((agent) => agent.id === "claude")) {
     notes.push("If you also install the aftercheck Claude Code plugin, re-run with --no-hooks so the hooks don't run twice.");
@@ -242,47 +293,74 @@ export async function planSetup(root: string, options: SetupOptions): Promise<Se
   return { agents, detected: !options.agents, changes: changes.list, notes };
 }
 
-/** Sets agents up in someone's own settings, so aftercheck works in every folder on the machine. */
-export async function planUserSetup(agents: readonly AgentSetup[], options: CommonOptions, env: Env): Promise<SetupPlan> {
+/**
+ * Sets agents up in someone's own settings, so aftercheck works in every folder on the machine. An agent whose settings
+ * we can't change is left alone, and doesn't hold up the others.
+ */
+export async function planUserSetup(agents: readonly AgentSetup[], options: CommonOptions, env: Env): Promise<UserPlan> {
   const changes = new Changes("");
   const notes: string[] = [];
+  const problems: SetupProblem[] = [];
+  const pin = options.cli.split(/\s+/).find((word) => word.startsWith("aftercheck@"));
   for (const agent of agents) {
-    if (!agent.user || !agent.hooks) continue;
-    const folder = agent.user.folder(env);
+    const { user, hooks } = agent;
+    if (!user || !hooks) continue;
+    const folder = user.folder(env);
     if (!folder) throw new SetupError("Your home folder isn't set (HOME).");
-    const file = path.resolve(folder, agent.user.hooks);
-    if (options.hooks) await changes.addHooks(file, agent, agent.hooks, userHooks(agent, agent.hooks, guardFile(file), options.cli), options.guardScript);
-    if (options.mcp) await changes.addMcp(path.resolve(folder, agent.user.mcp.file), agent.user.mcp, agent, options.cli);
-    if (agent.id === "codex" && options.hooks) notes.push("Codex runs a new hook only after you approve it: type /hooks in Codex.");
+    const message = await changes.attempt(async () => {
+      const file = path.resolve(folder, user.hooks);
+      const mcpFile = path.resolve(folder, user.mcp.file);
+      for (const target of pin === undefined ? [] : new Set([mcpFile, file])) {
+        await changes.remove(target, `another beta's name (${agent.name})`, (existing) => existing.replace(BETA_PIN, pin ?? ""));
+      }
+      // The hooks last: they're what says that an agent is set up.
+      if (options.mcp) await changes.addMcp(mcpFile, user.mcp, agent, options.cli);
+      if (options.hooks) await changes.addHooks(file, agent, hooks, userHooks(agent, hooks, guardFile(file), options.cli), options.guardScript);
+    });
+    if (message !== undefined) problems.push({ agent, message });
+    else if (agent.id === "codex" && options.hooks) notes.push("Codex runs a new hook only after you approve it: type /hooks in Codex.");
   }
   if (options.hooks) notes.push("In a repo with its own aftercheck hooks for the same agent, both run: you see the reminder twice, and nothing else changes.");
-  return { agents: [...agents], detected: false, changes: changes.list, notes };
+  return { changes: changes.list, notes, problems };
 }
 
 /** Takes what `planUserSetup` added out of every agent's own settings again, and leaves the rest as it is. */
-export async function planUserRemoval(env: Env): Promise<PlannedChange[]> {
+export async function planUserRemoval(env: Env): Promise<Omit<UserPlan, "notes">> {
   const changes = new Changes("");
-  for (const { name, hooks, user } of AGENTS) {
+  const problems: SetupProblem[] = [];
+  for (const agent of AGENTS) {
+    const { name, hooks, user } = agent;
     const folder = user?.folder(env);
     if (!hooks || !user || !folder) continue;
     const hooksFile = path.resolve(folder, user.hooks);
     const mcpFile = path.resolve(folder, user.mcp.file);
     const { mcp } = user;
-    await changes.remove(guardFile(hooksFile), `the follow-up guard (${name})`, () => undefined);
-    await changes.remove(hooksFile, `hooks (${name})`, (existing) =>
-      hooks.shape === "named" ? removeNamedHooks(existing, "aftercheck", hooksFile) : removeHooks(existing, GUARD_NAME, hooksFile),
-    );
-    await changes.remove(mcpFile, `MCP server (${name})`, (existing) =>
-      mcp.format === "toml" ? removeTomlServer(existing, "aftercheck") : removeJsonServer(existing, { file: mcpFile, key: mcp.key, name: "aftercheck" }),
-    );
+    const message = await changes.attempt(async () => {
+      await changes.remove(hooksFile, `hooks (${name})`, (existing) =>
+        hooks.shape === "named" ? removeNamedHooks(existing, "aftercheck", hooksFile) : removeHooks(existing, GUARD_NAME, hooksFile),
+      );
+      await changes.remove(mcpFile, `MCP server (${name})`, (existing) =>
+        mcp.format === "toml" ? removeTomlServer(existing, "aftercheck") : removeJsonServer(existing, { file: mcpFile, key: mcp.key, name: "aftercheck" }),
+      );
+      await changes.remove(guardFile(hooksFile), `the follow-up guard (${name})`, () => undefined);
+    });
+    if (message !== undefined) problems.push({ agent, message });
   }
-  return changes.list;
+  return { changes: changes.list, problems };
 }
 
-export async function applySetup(root: string, plan: Pick<SetupPlan, "changes">): Promise<void> {
+/** A link to a file somewhere else, as people have with their settings in git. */
+async function isLink(file: string): Promise<boolean> {
+  return (await lstat(file).catch(() => undefined))?.isSymbolicLink() ?? false;
+}
+
+export async function applySetup(root: string, plan: { changes: readonly PlannedChange[] }): Promise<void> {
   for (const item of plan.changes) {
     const file = path.resolve(root, item.file);
-    if (item.action === "delete") {
+    if (item.action === "delete" && (await isLink(file))) {
+      // Deleting the link would leave our part in the file it points to.
+      await writeFile(file, file.endsWith(".json") ? "{}\n" : "");
+    } else if (item.action === "delete") {
       await rm(file, { force: true });
       // The guard's folder too, when nothing else is in it.
       if (path.basename(path.dirname(file)) === "hooks") await rmdir(path.dirname(file)).catch(() => undefined);

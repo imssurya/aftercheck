@@ -29,5 +29,5 @@ aftercheck hook session-start | stop                  agent hooks: due follow-up
 aftercheck mcp                                        the MCP server (stdio)
 ```
 
-Every command takes `--json` and `--dir <path to .aftercheck>`. `run` and `report` never change files. `report
+The commands that list or change follow-ups take `--json` and `--dir <path to .aftercheck>`. `run` and `report` never change files. `report
 --notify` exits 1 if a notification fails; failing checks don't change the exit code.

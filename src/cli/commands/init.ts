@@ -1,15 +1,16 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createPrivateStore } from "../../core/projects.js";
 import { collectFromSessions } from "../../core/your-turn.js";
-import { placeOf, privateHome, privateProjects } from "../../guard/stop-guard.js";
+import { inThisVersion, packageVersion } from "../../core/version.js";
+import { homeOf, placeOf, privateHome, privateProjects } from "../../guard/stop-guard.js";
 import { AGENTS, detectAgents, getAgent } from "../../setup/agents.js";
-import type { AgentId } from "../../setup/agents.js";
-import { agentsHere, isConnected, releaseOf } from "../../setup/connect.js";
+import type { AgentId, AgentSetup } from "../../setup/agents.js";
+import { agentsHere, connectionOf, releaseOf } from "../../setup/connect.js";
 import { applySetup, planSetup, planUserSetup } from "../../setup/setup.js";
-import type { CommonOptions, PlannedChange, SetupPlan } from "../../setup/setup.js";
+import type { CommonOptions, PlannedChange } from "../../setup/setup.js";
 import { parseCommandArgs } from "../args.js";
-import { createContext, packageVersion, relativePath, UsageError } from "../context.js";
+import { createContext, relativePath, UsageError } from "../context.js";
 import type { CliIo, CommandContext } from "../context.js";
 
 const DEFAULT_CLI = releaseOf(packageVersion()).cli;
@@ -49,13 +50,14 @@ aftercheck init --private [--agents codex,gemini,antigravity]
 
 /** Files shipped in the package (snippets/, examples/), read from the package root. */
 export async function packageFile(relative: string): Promise<string> {
-  return readFile(new URL(`../../../${relative}`, import.meta.url), "utf8");
+  return inThisVersion(await readFile(new URL(`../../../${relative}`, import.meta.url), "utf8"));
 }
 
 /** The plugin's guard script, with a header that says how to update it. */
 export async function guardScript(): Promise<string> {
   const body = (await packageFile("claude-plugin/scripts/stop-guard.mjs")).replace(/^\/\/ Generated from .*\n/, "");
-  return `// The aftercheck follow-up guard (runs at the end of an agent's turn), written by \`aftercheck init\`.\n// Re-run \`npx aftercheck@latest init\` to update it. Turn it off with AFTERCHECK_GUARD=off.\n${body}`;
+  const header = "// The aftercheck follow-up guard (runs at the end of an agent's turn), written by `aftercheck init`.\n// Re-run `npx aftercheck@latest init` to update it. Turn it off with AFTERCHECK_GUARD=off.\n";
+  return `${inThisVersion(header)}${body}`;
 }
 
 function parseAgents(list: string | undefined): AgentId[] | undefined {
@@ -94,17 +96,20 @@ A repo with its own \`.aftercheck/\` keeps its follow-ups there instead.
 /** Turns the private store on, and fills it with what the last chats left for the user. */
 export async function turnOnPrivate(env: CliIo["env"], now: Date): Promise<{ home: string; created: boolean; waiting: number }> {
   const store = await createPrivateStore(env);
-  await writeFile(path.join(store.home, "README.md"), PRIVATE_README, { flag: "wx" }).catch(() => undefined); // Keep an edited one.
+  await writeFile(path.join(store.home, "README.md"), inThisVersion(PRIVATE_README), { flag: "wx" }).catch(() => undefined); // Keep an edited one.
   return { ...store, waiting: await collectFromSessions(env, now) };
 }
 
-function planJson(plan: SetupPlan): Record<string, unknown> {
-  return {
-    agents: plan.agents.map((agent) => agent.id),
-    detected: plan.detected,
-    changes: plan.changes.map(({ file, what, action }) => ({ file, what, action })),
-    notes: plan.notes,
-  };
+function planJson({ agents, detected, changes, notes }: { agents: readonly AgentSetup[]; detected: boolean; changes: readonly PlannedChange[]; notes: readonly string[] }): Record<string, unknown> {
+  return { agents: agents.map(({ id }) => id), detected, changes: changes.map(({ file, what, action }) => ({ file, what, action })), notes };
+}
+
+/** In the home folder, a repo's settings are the person's own: they'd run in every project, without the files they need. */
+async function isHome(root: string, env: CliIo["env"]): Promise<boolean> {
+  const home = homeOf(env);
+  if (!home) return false;
+  const [a, b] = await Promise.all([root, home].map((folder) => realpath(folder).catch(() => path.resolve(folder))));
+  return a === b;
 }
 
 async function initPrivate(context: CommandContext, agents: readonly AgentId[], options: CommonOptions, dryRun: boolean): Promise<number> {
@@ -122,8 +127,9 @@ async function initPrivate(context: CommandContext, agents: readonly AgentId[], 
     await applySetup(home, plan);
   }
   if (context.json) {
-    context.printJson({ home, created, yourTurn: waiting, ...(others.length > 0 ? { dryRun, ...planJson(plan) } : {}) });
-    return 0;
+    const problems = plan.problems.map(({ agent, message }) => ({ agent: agent.id, message }));
+    context.printJson({ home, created, yourTurn: waiting, ...(others.length > 0 ? { dryRun, ...planJson({ ...plan, agents: others, detected: false }), problems } : {}) });
+    return plan.problems.length > 0 ? 1 : 0;
   }
   const where = relativePath(context, home);
   const done = dryRun ? "Would create" : "Created";
@@ -134,13 +140,15 @@ async function initPrivate(context: CommandContext, agents: readonly AgentId[], 
     printChanges(context, plan.changes.map((item) => ({ ...item, file: relativePath(context, item.file) })));
     context.out("");
     for (const note of plan.notes) context.out(`- ${note}`);
+    for (const { agent, message } of plan.problems) context.out(context.style(`- ${agent.name} isn't set up: ${message}`, "yellow"));
     if (dryRun) context.out("\nRun it again without --dry-run to write these files.");
+    if (plan.problems.length > 0) return 1;
     if (!agents.includes("claude")) return 0;
   }
   if (context.store.exists && !context.store.isPrivate) {
     context.out(`This project keeps its own in ${relativePath(context, context.store.dir)}. To make them private: ${context.cli} move --private`);
   }
-  const unconnected = agentsHere(env).filter((agent) => !isConnected(agent, env));
+  const unconnected = agentsHere(env).filter((agent) => connectionOf(agent, env) !== "connected");
   if (unconnected.length > 0) context.out(`\nTo have ${unconnected.map((agent) => agent.name).join(" and ")} record them and bring them back in every project: ${context.cli} --yes`);
   return 0;
 }
@@ -176,6 +184,9 @@ export async function initCommand(args: string[], io: CliIo): Promise<number> {
   };
   if (values.private) return initPrivate(context, agents ?? [], common, dryRun);
   const root = context.store.isPrivate ? placeOf(io.cwd).root : context.store.root;
+  if (await isHome(root, io.env)) {
+    throw new UsageError(`This is your home folder, so a repo's hooks would run in every project. For all your projects, run: ${context.cli}\nFor one repo, run this in its folder.`);
+  }
   // A new repo has no agent files yet, so it gets the agents this person uses.
   const fromHere = agents === undefined && detectAgents(root).length === 0 ? agentsHere(io.env).map(({ id }) => id) : [];
   const plan = await planSetup(root, {
@@ -187,7 +198,7 @@ export async function initCommand(args: string[], io: CliIo): Promise<number> {
     extraInstructionFiles: (values.snippet ?? []).map((file) => path.relative(root, path.resolve(io.cwd, file))),
     snippet: await packageFile("snippets/agents.md"),
     workflowTemplate: await packageFile("examples/github-workflow.yml"),
-    folderReadme: FOLDER_README,
+    folderReadme: inThisVersion(FOLDER_README),
   });
   if (!dryRun) await applySetup(root, plan);
 

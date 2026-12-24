@@ -8,5 +8,6 @@
 - `npx aftercheck` and `scan` read your agents' session files on your machine, only when you run them, and print to your
   terminal. Neither is an MCP tool. Token shapes are redacted.
 - "Your turn" keeps sentences from the end of your agents' messages in `~/.aftercheck/your-turn`, readable only by your
-  account, for 14 days, with when each chat started and ended. The next session in the same project reads them.
+  account, for 14 days, with when each chat started and ended. What you take off the list is remembered for 60 days, so it
+  doesn't come back. The next session in the same project reads them.
 - `record` saves evidence in the repo, so keep personal data out of it.

@@ -66,9 +66,9 @@ export function turnId(root: string, text: string): string {
 }
 
 /** One entry per thing. A newer list that repeats part of an older one takes its place: agents write the whole list again. */
-export function mergeTurns(turns: readonly SessionTurn[], now: Date): Omit<YourTurnItem, "project">[] {
+export function mergeTurns(turns: readonly SessionTurn[], now: Date, since = new Date(now.getTime() - KEEP_MS)): Omit<YourTurnItem, "project">[] {
   const kept: Omit<YourTurnItem, "project">[] = [];
-  const isRecent = ({ at }: SessionTurn): boolean => now.getTime() - Date.parse(at) < KEEP_MS;
+  const isRecent = ({ at }: SessionTurn): boolean => Date.parse(at) > since.getTime();
   for (const turn of turns.filter(isRecent).toSorted((a, b) => b.at.localeCompare(a.at))) {
     const { agent, session, root, cwd, at, items } = turn;
     const isEarlier = isLeftBehind(turn, turns);
@@ -123,6 +123,18 @@ async function readClosed(dir: string): Promise<ClosedThing[]> {
   }
 }
 
+async function writeClosed(dir: string, closed: readonly ClosedThing[]): Promise<void> {
+  await writeFile(path.join(dir, CLOSED_FILE), `${JSON.stringify(closed, null, 2)}\n`, { mode: 0o600 });
+}
+
+/** Forgets what was closed long ago: by then no chat says it again. */
+async function recentlyClosed(dir: string, now: Date): Promise<ClosedThing[]> {
+  const closed = await readClosed(dir);
+  const recent = closed.filter(({ at }) => now.getTime() - Date.parse(at) < CLOSED_KEEP_MS);
+  if (recent.length < closed.length) await writeClosed(dir, recent).catch(() => undefined);
+  return recent;
+}
+
 /** Reads the sessions' files, and clears out the ones that are too old to show. */
 async function readTurns(dir: string, now: Date): Promise<SessionTurn[]> {
   const turns: SessionTurn[] = [];
@@ -157,11 +169,14 @@ export async function loadYourTurn({ env, now, projects, root }: YourTurnOptions
   const dir = yourTurnDir(env);
   if (!dir) return [];
   const known = projects ?? (await listProjects(env));
-  const said = mergeTurns((await readTurns(dir, now)).filter((turn) => root === undefined || turn.root === root), now);
-  const roots = root === undefined ? new Set([...known.map((project) => project.store.root), ...said.map((item) => item.root)]) : new Set([root]);
+  const turns = (await readTurns(dir, now)).filter((turn) => root === undefined || turn.root === root);
+  const said = mergeTurns(turns, now);
+  // Also a project whose chats left nothing: its work may still not be pushed.
+  const roots = root === undefined ? new Set([...known.map((project) => project.store.root), ...turns.map((turn) => turn.root)]) : new Set([root]);
   const left = await Promise.all(
     [...roots].filter((folder) => existsSync(path.join(folder, ".git"))).map(async (folder) => describeGit(folder, await gitState(folder), now)),
   );
+  await recentlyClosed(dir, now);
   const nameOf = (folder: string): string => known.find((project) => project.store.root === folder)?.name ?? path.basename(folder);
   return (await withoutClosed([...said, ...left.filter((item) => item !== undefined)], env))
     .map((item) => ({ ...item, project: nameOf(item.root) }))
@@ -183,10 +198,9 @@ export async function closeTurnItem(id: string, options: YourTurnOptions): Promi
   const item = await findTurnItem(id, options);
   const dir = yourTurnDir(options.env);
   if (!dir) return item;
-  const recent = (await readClosed(dir)).filter(({ at }) => options.now.getTime() - Date.parse(at) < CLOSED_KEEP_MS);
+  const recent = await recentlyClosed(dir, options.now);
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  const closed = [...recent, { root: item.root, text: item.text, at: options.now.toISOString() }];
-  await writeFile(path.join(dir, CLOSED_FILE), `${JSON.stringify(closed, null, 2)}\n`, { mode: 0o600 });
+  await writeClosed(dir, [...recent, { root: item.root, text: item.text, at: options.now.toISOString() }]);
   return item;
 }
 
@@ -231,6 +245,12 @@ export async function collectFromSessions(env: Env, now: Date): Promise<number> 
   const dir = yourTurnDir(env);
   if (!dir || existsSync(dir)) return 0;
   const turns = turnsOf(await readSessions({ env, since }), (cwd) => turnRoot(cwd, env)).filter((turn) => Date.parse(turn.at) >= since.getTime());
-  for (const turn of turns) saveTurn(env, turn);
+  for (const turn of turns) {
+    try {
+      saveTurn(env, turn);
+    } catch {
+      // One chat that can't be saved must not stop the setup.
+    }
+  }
   return mergeTurns(turns, now).filter((item) => !item.isEarlier).length;
 }

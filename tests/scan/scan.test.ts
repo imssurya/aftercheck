@@ -1,4 +1,4 @@
-import { utimes, writeFile } from "node:fs/promises";
+import { chmod, symlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import zlib from "node:zlib";
 import { describe, expect, it } from "vitest";
@@ -8,7 +8,7 @@ import type { CliRun } from "../helpers/cli.js";
 import { tempFolder, tempRepo } from "../helpers/temp.js";
 
 const NOW = new Date("2026-12-23T09:00:00Z");
-const REPO = path.resolve("/home/dev/shop");
+const REPO = path.resolve("/work/dev/shop");
 
 interface TurnSpec {
   day: string;
@@ -81,7 +81,7 @@ describe("aftercheck scan", () => {
     const sessions = {
       [`${HERE}/s1`]: transcript({ day: "2026-12-18", says: "Check the crash rate tomorrow." }, { day: "2026-12-19", says: "Keep an eye on the queue length." }, { day: "2026-12-19", says: "Compare the bills on 4 January." }),
       [`${HERE}/s2`]: transcript({ day: "2026-12-20", says: "Pushed. Keep an eye on the error rate." }),
-      [`${HERE}-web/s3`]: transcript({ day: "2026-12-22", says: "Done.", cwd: path.resolve("/home/dev/blog") }),
+      [`${HERE}-web/s3`]: transcript({ day: "2026-12-22", says: "Done.", cwd: path.resolve("/work/dev/blog") }),
     };
     const { waiting, earlier } = JSON.parse((await scanWith(sessions, ["--json"])).stdout);
     expect(texts(waiting)).toEqual(["Keep an eye on the error rate.", "Compare the bills on 4 January."]);
@@ -185,6 +185,40 @@ describe("aftercheck scan", () => {
     expect((await runCli(["scan"], { cwd: REPO, now: NOW, env: { CLAUDE_CONFIG_DIR: config } })).stdout).toContain("No Claude Code, Codex or Gemini CLI chats");
   });
 
+  it("skips a chat that isn't there any more", async () => {
+    const config = await tempRepo({ [`projects/${HERE}/s1.jsonl`]: transcript({ day: "2026-12-20", says: "Keep an eye on A." }) });
+    await symlink(path.join(config, "gone"), path.join(config, `projects/${HERE}/s2.jsonl`));
+    expect(letters(await runCli(["scan", "--json"], { cwd: REPO, now: NOW, env: { CLAUDE_CONFIG_DIR: config } }))).toEqual(["A"]);
+  });
+
+  it("still knows how a chat ended after /model or another command of Claude Code itself", async () => {
+    const chat = [
+      transcript({ day: "2026-12-22", says: "Merged.\n\nWaiting on you:\n- Test the upload on a phone" }),
+      line({ type: "user", message: { content: "<command-name>/model</command-name>\n<command-message>model</command-message>" } }),
+      line({ type: "user", message: { content: "<local-command-stdout>Set model to Opus</local-command-stdout>" } }),
+    ].join("\n");
+    expect(texts(JSON.parse((await scanWith({ [`${HERE}/s1`]: chat }, ["--json"])).stdout).waiting)).toEqual(["Test the upload on a phone"]);
+    // Claude does answer a command someone wrote. What it said before that still counts.
+    const own = [
+      transcript({ day: "2026-12-22", says: "Merged. Check the prices on 4 January." }),
+      line({ type: "user", message: { content: "<command-name>/summary</command-name>" } }),
+      line({ type: "assistant", message: { content: [{ type: "text", text: "Waiting on you:\n- Test the upload on a phone" }] } }),
+      line({ type: "assistant", message: { model: "<synthetic>", content: [{ type: "text", text: "No response requested." }] } }),
+    ].join("\n");
+    expect(texts(JSON.parse((await scanWith({ [`${HERE}/s1`]: own }, ["--json"])).stdout).waiting).toSorted()).toEqual(["Check the prices on 4 January.", "Test the upload on a phone"]);
+  });
+
+  it("--days also counts for what a chat left, and a check gets the repo's name", async () => {
+    const old = { [`${HERE}/s1`]: transcript({ day: "2026-12-03", says: "Merged.\n\nWaiting on you:\n- Test the upload on a phone" }) };
+    expect(texts(JSON.parse((await scanWith(old, ["--days", "60", "--json"])).stdout).waiting)).toEqual(["Test the upload on a phone"]);
+    const repo = await tempRepo({ "api/x": "" });
+    const cwd = path.join(repo, "api");
+    const chats = { [`${projectFolderName(cwd)}/s1`]: transcript({ day: "2026-12-22", says: "Check the prices on 4 January.", cwd }) };
+    const config = await tempRepo(Object.fromEntries(Object.entries(chats).map(([name, text]) => [`projects/${name}.jsonl`, text])));
+    const { waiting } = JSON.parse((await runCli(["scan", "--json"], { cwd: repo, now: NOW, env: { CLAUDE_CONFIG_DIR: config } })).stdout);
+    expect(waiting).toMatchObject([{ project: path.basename(repo) }]);
+  });
+
   it("--review counts how often the person agrees", async () => {
     const sessions = {
       [`${HERE}/s1`]: transcript({ day: "2026-12-20", says: "Keep an eye on the prices." }, { day: "2026-12-20", says: "Keep an eye on the invoices." }),
@@ -247,12 +281,18 @@ describe("aftercheck scan with other agents", () => {
     expect(result.stdout).toMatch(/Check the crash rate on 6 January\..*\n {2}Claude, yesterday\n {2}cd '.*'(?: &&|;) claude --resume s1\n/);
   });
 
+  it.skipIf(typeof zlib.createZstdDecompress !== "function")("skips a compressed Codex chat it can't read", async () => {
+    const home = await tempFolder({ [`${DAY}/rollout-1.jsonl`]: codex({}, "Keep an eye on A."), [`${DAY}/rollout-2.jsonl.zst`]: "not zstd" });
+    await chmod(path.join(home, DAY, "rollout-2.jsonl.zst"), 0o000);
+    expect(letters(await runCli(["scan", "--json"], { cwd: REPO, now: NOW, env: { HOME: home } }))).toEqual(["A"]);
+  });
+
   it("leaves out Codex subagents, other projects and what was recorded", async () => {
     const record = { name: "add_followup", namespace: "mcp__aftercheck", arguments: "{}" };
     const files = {
       [`${DAY}/rollout-1.jsonl`]: codex({ thread_source: "subagent" }, "Keep an eye on A."),
       [`${DAY}/rollout-2.jsonl`]: codex({ source: { subagent: "review" } }, "Keep an eye on B."),
-      [`${DAY}/rollout-3.jsonl`]: codex({ cwd: path.resolve("/home/dev/blog") }, "Keep an eye on C."),
+      [`${DAY}/rollout-3.jsonl`]: codex({ cwd: path.resolve("/work/dev/blog") }, "Keep an eye on C."),
       [`${DAY}/rollout-4.jsonl`]: codex({}, "Keep an eye on D.", record),
       ".codex/archived_sessions/rollout-5.jsonl": codex({}, "Keep an eye on E."),
     };

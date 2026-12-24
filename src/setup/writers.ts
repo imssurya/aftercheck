@@ -20,8 +20,9 @@ export class SetupError extends Error {
 export function mergeSnippet(existing: string | undefined, snippet: string): Merged {
   const block = snippet.trim();
   if (!existing) return { text: `${block}\n`, changed: true };
-  const start = existing.indexOf(SNIPPET_START);
-  const end = existing.indexOf(SNIPPET_END);
+  // The last start with an end after it: with an end missing, what follows isn't ours to replace.
+  const start = existing.lastIndexOf(SNIPPET_START);
+  const end = existing.indexOf(SNIPPET_END, start);
   const text =
     start !== -1 && end > start
       ? `${existing.slice(0, start)}${block}${existing.slice(end + SNIPPET_END.length)}`
@@ -39,7 +40,7 @@ function parseObject(existing: string | undefined, file: string): JsonObject {
   if (!existing?.trim()) return {};
   let parsed: unknown;
   try {
-    parsed = JSON.parse(existing);
+    parsed = JSON.parse(existing.replace(/^\uFEFF/, "")); // Some Windows editors start a file with this mark.
   } catch {
     throw new SetupError(`${file} is not valid JSON; fix it first (aftercheck won't overwrite it).`);
   }
@@ -113,13 +114,36 @@ function tomlString(value: string): string {
   return JSON.stringify(value);
 }
 
+/** Matches the header of a server's table, however it's spaced and quoted. */
+function tomlHeader(name: string): RegExp {
+  return new RegExp(String.raw`^\s*\[\s*["']?mcp_servers["']?\s*\.\s*["']?${name}["']?\s*\]\s*(?:#.*)?$`);
+}
+
+/** Is the server there, as a table or as a key? A second one would make the whole file invalid. */
+function hasTomlServer(lines: readonly string[], options: { file: string; name: string }): boolean {
+  const { name, file } = options;
+  let table = "";
+  for (const line of lines) {
+    if (tomlHeader(name).test(line)) return true;
+    const header = /^\s*\[+\s*([^\]]*?)\s*\]/.exec(line);
+    if (header) table = (header[1] ?? "").replace(/["'\s]/g, "");
+    else if (table === "mcp_servers" && new RegExp(`^\\s*["']?${name}["']?\\s*[.=]`).test(line)) return true;
+    else if (table === "" && new RegExp(`^\\s*mcp_servers\\s*\\.\\s*["']?${name}["']?\\s*[.=]`).test(line)) return true;
+    else if (table === "" && /^\s*mcp_servers\s*=/.test(line)) {
+      if (new RegExp(`\\b${name}["']?\\s*=`).test(line)) return true;
+      throw new SetupError(`${file} has all its MCP servers on one line (mcp_servers = …). Make each one a table, such as [mcp_servers.docs], and try again.`);
+    }
+  }
+  return false;
+}
+
 /** Appends an `[mcp_servers.<name>]` table to a Codex config.toml unless it's there. */
 export function mergeTomlServer(
   existing: string | undefined,
-  options: { name: string; command: string; args: readonly string[] },
+  options: { file: string; name: string; command: string; args: readonly string[] },
 ): Merged {
   const header = `[mcp_servers.${options.name}]`;
-  if (existing?.split("\n").some((line) => line.trim() === header)) return { text: existing, changed: false };
+  if (existing && hasTomlServer(existing.split("\n"), options)) return { text: existing, changed: false };
   const block = [header, `command = ${tomlString(options.command)}`, `args = [${options.args.map(tomlString).join(", ")}]`].join("\n");
   const text = existing?.trim() ? `${existing.trimEnd()}\n\n${block}\n` : `${block}\n`;
   return { text, changed: true };
@@ -168,14 +192,16 @@ export function removeJsonServer(existing: string, options: { file: string; key:
   return whatIsLeft(Object.keys(left).length > 0 ? { ...config, [options.key]: left } : without(config, options.key), existing);
 }
 
-/** Takes `[mcp_servers.<name>]` out again, with any tables under it. */
+/** Takes `[mcp_servers.<name>]` out again, with any tables under it. Comments after it stay: they're about what comes next. */
 export function removeTomlServer(existing: string, name: string): string | undefined {
   const lines = existing.split("\n");
-  const start = lines.findIndex((line) => line.trim() === `[mcp_servers.${name}]`);
+  const start = lines.findIndex((line) => tomlHeader(name).test(line));
   if (start === -1) return existing;
   const length = lines.slice(start + 1).findIndex((line) => /^\s*\[/.test(line) && !line.trim().startsWith(`[mcp_servers.${name}.`));
+  let end = length === -1 ? lines.length : start + 1 + length;
+  while (end > start + 1 && /^\s*(?:#|$)/.test(lines[end - 1] ?? "")) end -= 1;
   const before = lines.slice(0, start).join("\n").trimEnd();
-  const after = length === -1 ? "" : lines.slice(start + 1 + length).join("\n");
+  const after = lines.slice(end).join("\n").replace(/^\s*\n/, "");
   const text = [before, after].filter((part) => part.trim()).join("\n\n");
   return text ? `${text.trimEnd()}\n` : undefined;
 }

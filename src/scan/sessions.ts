@@ -111,7 +111,9 @@ async function recentFiles(dir: string, pattern: RegExp, since: Date): Promise<s
   const files: string[] = [];
   for (const name of await readdir(dir).catch(() => [])) {
     const file = path.join(dir, name);
-    if (pattern.test(name) && (await stat(file)).mtimeMs >= since.getTime()) files.push(file);
+    if (!pattern.test(name)) continue;
+    const info = await stat(file).catch(() => undefined); // Moved or deleted meanwhile, or a link to nothing.
+    if (info && info.mtimeMs >= since.getTime()) files.push(file);
   }
   return files;
 }
@@ -126,22 +128,36 @@ export function projectFolderName(root: string): string {
   return root.replace(/[^A-Za-z0-9]/g, "-");
 }
 
-/** Adds one Claude Code transcript entry to the session's turns. */
-function addClaudeEntry(turns: Turn[], entry: Json): void {
-  if (entry.isSidechain === true) return;
+/** A command someone typed, or what it printed. Claude answers some (/review), and never sees others (/model). */
+const COMMAND = /^<(?:command-name|local-command-\w+)>/;
+
+function isCommand({ message }: Json): boolean {
+  const said = isRecord(message) ? message.content : undefined;
+  return typeof said === "string" && COMMAND.test(said);
+}
+
+/** Adds one Claude Code transcript entry to the session's turns. Returns the turn a command starts, once Claude answers it. */
+function addClaudeEntry(turns: Turn[], entry: Json, command?: Turn): Turn | undefined {
+  // Claude Code writes some answers itself, such as "No response requested."
+  if (entry.isSidechain === true || (isRecord(entry.message) && entry.message.model === "<synthetic>")) return command;
   if (isPrompt(entry) && entry.isMeta !== true) {
-    turns.push(newTurn(typeof entry.timestamp === "string" ? entry.timestamp : "", typeof entry.cwd === "string" ? entry.cwd : ""));
-    return;
+    const started = newTurn(typeof entry.timestamp === "string" ? entry.timestamp : "", typeof entry.cwd === "string" ? entry.cwd : "");
+    if (isCommand(entry)) return started;
+    turns.push(started);
+    return undefined;
   }
+  if (entry.type !== "assistant") return command;
+  if (command) turns.push(command);
   const turn = turns.at(-1);
-  if (!turn || entry.type !== "assistant") return;
+  if (!turn) return undefined;
   for (const block of blocksOf(entry)) {
     if (block.type === "text" && typeof block.text === "string") turn.text = block.text;
     if (recordsFollowup(block)) turn.recorded = true;
     if (schedulesItself(block)) turn.scheduled = true;
-    const command = block.type === "tool_use" && isRecord(block.input) ? block.input.command : undefined;
-    if (typeof command === "string" && SHIPS.test(command)) turn.shipped = true;
+    const shell = block.type === "tool_use" && isRecord(block.input) ? block.input.command : undefined;
+    if (typeof shell === "string" && SHIPS.test(shell)) turn.shipped = true;
   }
+  return undefined;
 }
 
 const TOOL_RESULT = /"type":\s*"tool_result"/;
@@ -171,11 +187,12 @@ const claude: SessionSource = {
   async read(file) {
     const turns: Turn[] = [];
     let isScript = false;
+    let command: Turn | undefined;
     for await (const line of linesOf(createReadStream(file, { highWaterMark: CHUNK_BYTES }), isClaudeTurn)) {
       const entry = parseLine(line);
       if (!entry) continue;
       if (turns.length === 0) isScript = typeof entry.entrypoint === "string" && entry.entrypoint.startsWith("sdk");
-      addClaudeEntry(turns, entry);
+      command = addClaudeEntry(turns, entry, command);
     }
     return { agent: "claude", id: path.basename(file, ".jsonl"), turns, isScript };
   },
@@ -183,6 +200,12 @@ const claude: SessionSource = {
 
 /** Codex compresses sessions after a while. Node reads those from 22.15 on; before that they're left out. */
 const canUnzip = typeof zlib.createZstdDecompress === "function";
+
+function unzipped(raw: Readable): Readable {
+  const unzip = zlib.createZstdDecompress();
+  raw.on("error", (error) => unzip.destroy(error)); // `pipe` doesn't pass it on.
+  return raw.pipe(unzip);
+}
 
 /** Subagents, automatic reviews and Codex's own upkeep have files too, and nobody reads their answers. */
 function isOwnCodexSession({ thread_source: thread, source }: Json): boolean {
@@ -211,7 +234,7 @@ const codex: SessionSource = {
     let cwd = "";
     let isScript = false;
     const raw = createReadStream(file, { highWaterMark: CHUNK_BYTES });
-    const input: Readable = file.endsWith(".zst") ? raw.pipe(zlib.createZstdDecompress()) : raw;
+    const input: Readable = file.endsWith(".zst") ? unzipped(raw) : raw;
     for await (const line of linesOf(input, (bytes) => !CODEX_OUTPUT.test(startOf(bytes)))) {
       const entry = parseLine(line);
       if (!entry) continue;

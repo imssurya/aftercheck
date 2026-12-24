@@ -1,5 +1,5 @@
 /** What the end-of-turn hook keeps for "Your turn": what counts as left for the user, and how it's saved. */
-import { readdir, readFile, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { endTurn, findYourTurn, HOOK_FORMATS, isTemporary, parseInput, redact } from "../../src/guard/stop-guard.js";
@@ -158,6 +158,31 @@ describe("the end of a turn", () => {
     expect((await saved())["claude-s1.json"]?.items).toEqual([{ kind: "list", text: "Put [redacted] in the settings." }]);
     // Windows has no such modes: there, a home folder is its owner's to begin with.
     expect((await stat(path.join(base, "home/.aftercheck/your-turn/claude-s1.json"))).mode & 0o777).toBe(process.platform === "win32" ? 0o666 : 0o600);
+  });
+
+  it("takes out codes that would do something in a terminal", async () => {
+    end("**Waiting on you:**\n- Test \u001B]0;title\u0007\u001B[2Jthe \u202Eupload.");
+    expect((await saved())["claude-s1.json"]?.items).toEqual([{ kind: "list", text: "Test the upload." }]);
+  });
+
+  it("never stops a script's chat for the private list, where the answer is what the script prints", async () => {
+    const says = "Release notes: a new retry. Monitor the error rate over the next few days.";
+    const run = async (entrypoint: string): Promise<boolean> => end(says, { transcript: await chat({ type: "user", entrypoint, timestamp: "2026-12-20T10:00:00.000Z", message: { content: "Go" } }) });
+    expect(await run("cli")).toBe(true);
+    expect(await run("sdk-cli")).toBe(false);
+    await mkdir(path.join(base, "shop/.aftercheck"));
+    expect(await run("sdk-cli")).toBe(true);
+  });
+
+  it("sees that a check was recorded before a skill was loaded", async () => {
+    const at = { timestamp: "2026-12-20T10:00:00.000Z" };
+    const call = { type: "tool_use", name: "mcp__aftercheck__add_followup", input: {} };
+    const transcript = await chat(
+      { type: "user", message: { content: "Go" }, ...at },
+      { type: "assistant", message: { content: [call] }, ...at },
+      { type: "user", isMeta: true, message: { content: [{ type: "text", text: "Base directory for this skill: /x" }] }, ...at },
+    );
+    expect(end("Keep an eye on the error rate for a few days.", { transcript })).toBe(false);
   });
 
   it("keeps nothing when it's turned off, or without private follow-ups", async () => {

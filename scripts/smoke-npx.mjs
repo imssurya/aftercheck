@@ -103,19 +103,20 @@ try {
     process.stdout.write("- npx aftercheck mcp (initialize + tools/list) … ");
     const child = spawn("npx", words(["--yes", `--package=${tarball}`, "aftercheck", "mcp"]), { cwd: repo, shell });
     let output = "";
+    let names = "";
     child.stdout.on("data", (chunk) => {
       output += chunk;
       const lines = output.trim().split("\n");
       if (lines.length >= 2) {
         const list = JSON.parse(lines[1]);
-        const names = list.result.tools.map((tool) => tool.name).join(",");
-        child.kill();
-        if (names !== "add_followup,list_due,run_check,record_result,close_followup,past_results") reject(new Error(names));
-        else {
-          process.stdout.write("ok\n");
-          resolve();
-        }
+        names = list.result.tools.map((tool) => tool.name).join(",");
+        child.stdin.end(); // It stops by itself then. Killing it would only stop the shell around it on Windows.
       }
+    });
+    child.on("close", () => {
+      if (names !== "add_followup,list_due,run_check,record_result,close_followup,past_results") return reject(new Error(names || output));
+      process.stdout.write("ok\n");
+      return resolve();
     });
     child.on("error", reject);
     child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })}\n`);
@@ -124,5 +125,6 @@ try {
   });
   console.log("Smoke test passed.");
 } finally {
-  rmSync(work, { recursive: true, force: true });
+  // Windows holds on to a folder for a moment after the last program in it has stopped.
+  rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }

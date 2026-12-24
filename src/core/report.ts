@@ -1,4 +1,5 @@
 import type { CheckReport, CheckStatus, EarlierResult, FollowupReport } from "./types.js";
+import { inThisVersion } from "./version.js";
 
 const CHECK_STATUSES: readonly CheckStatus[] = ["pass", "fail", "pending", "error"];
 
@@ -70,7 +71,7 @@ export function headline(report: FollowupReport): string {
 
 /** The Markdown report: printed by `aftercheck report` and used as the GitHub issue body. */
 export function renderMarkdown(report: FollowupReport, options: { cli?: string } = {}): string {
-  const cli = options.cli ?? "npx aftercheck";
+  const cli = options.cli ?? inThisVersion("npx aftercheck");
   const lines: string[] = [idMarker(report.id, report.round?.number), statusMarker(report.status), `## ${headline(report)}`, ""];
   const who = report.owner ? `${report.owner}, this` : "This";
   const round = report.round ? ` It repeats (${report.round.text}).` : "";

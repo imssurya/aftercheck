@@ -13,6 +13,7 @@ describe("pass expressions", () => {
     ["not (regressed_issues > 1)", false],
     ["!(new_issues != 0)", true],
     ["after >= 18%", true],
+    ["0.189 == 18.9%", true],
     ["abs(after - baseline) < 1%", true],
     ["max(new_issues, regressed_issues) == 2", true],
     ["min(1, 2, 3) == 1", true],

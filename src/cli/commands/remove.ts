@@ -77,20 +77,24 @@ export async function removeCommand(args: string[], io: CliIo): Promise<number> 
   const context = await createContext(io, values);
   const dryRun = values["dry-run"] ?? false;
   const claude = claudeProgram(io.env);
-  const commands = claude ? pluginRemovalCommands(installedPlugins(claude, io.run)) : [];
-  const changes = await planUserRemoval(io.env);
+  const plugins = installedPlugins(io.env).map(({ id }) => id);
+  const commands = pluginRemovalCommands(plugins);
+  const { changes, problems: unread } = await planUserRemoval(io.env);
   const hasApp = hasMenubarApp(io.env);
-  if (commands.length + changes.length === 0 && !hasApp) context.out("aftercheck isn't in any agent's own settings on this computer.");
+  if (commands.length + changes.length + unread.length === 0 && !hasApp) context.out("aftercheck isn't in any agent's own settings on this computer.");
   else {
     context.out(`${context.style("aftercheck remove", "bold")}${dryRun ? context.style("  [dry run: nothing changed]", "yellow") : ""}`);
     printChanges(context, changes.map((item) => ({ ...item, file: relativePath(context, item.file) })));
     for (const command of commands) context.out(`  ${context.style("run      ", "cyan")} claude ${command.join(" ")}`);
     if (hasApp) context.out(`  ${context.style("delete   ", "red")} the menu bar app`);
   }
-  const problems: string[] = [];
+  const problems = unread.map(({ agent, message }) => `${agent.name}: ${message}`);
+  if (!claude && plugins.length > 0) {
+    problems.push(`The claude program wasn't found, so type this in Claude Code: ${plugins.map((id) => `/plugin uninstall ${id}`).join("  and  ")}`);
+  }
   if (!dryRun) {
     await applySetup("", { changes });
-    for (const command of commands) {
+    for (const command of claude ? commands : []) {
       const { ok, stdout, stderr } = io.run(claude ?? "claude", command);
       if (!ok) problems.push(`claude ${command.join(" ")}: ${(stderr.trim() || stdout.trim()).split("\n").at(-1) ?? ""}`);
     }
@@ -98,6 +102,7 @@ export async function removeCommand(args: string[], io: CliIo): Promise<number> 
   }
   context.out("");
   for (const problem of problems) context.out(`${context.style("Didn't work:", "red")} ${problem}`);
+  if (problems.length > 0 && !dryRun) context.out("Everything else is out.");
   if (!dryRun && problems.length === 0 && commands.length + changes.length > 0) context.out("Removed. Chats that are open now have it until you close them.");
   await listPart(context, { withList: values["with-list"] ?? false, dryRun, yes: values.yes ?? false });
   return problems.length > 0 ? 1 : 0;

@@ -165,15 +165,15 @@ describe("planUserSetup", () => {
     const plan = await planUserSetup(agents, OPTIONS, { HOME: home });
     await applySetup(home, plan);
     expect(plan.changes.map((item) => path.relative(home, item.file).replaceAll("\\", "/"))).toEqual([
+      ".codex/config.toml",
       ".codex/hooks/aftercheck-guard.mjs",
       ".codex/hooks.json",
-      ".codex/config.toml",
+      ".gemini/settings.json",
       ".gemini/hooks/aftercheck-guard.mjs",
       ".gemini/settings.json",
-      ".gemini/settings.json",
+      ".gemini/config/mcp_config.json",
       ".gemini/config/hooks/aftercheck-guard.mjs",
       ".gemini/config/hooks.json",
-      ".gemini/config/mcp_config.json",
     ]);
     const gemini = await json(home, ".gemini/settings.json");
     expect(gemini).toMatchObject({ theme: "dark", mcpServers: { aftercheck: MCP_SERVER } });
@@ -219,7 +219,32 @@ describe("writers", () => {
   });
 
   it("mergeTomlServer is idempotent", () => {
-    const first = mergeTomlServer(undefined, { name: "aftercheck", command: "npx", args: ["aftercheck@0", "mcp"] });
-    expect(mergeTomlServer(first.text, { name: "aftercheck", command: "npx", args: [] }).changed).toBe(false);
+    const options = { file: "config.toml", name: "aftercheck", command: "npx", args: ["aftercheck@0", "mcp"] };
+    const first = mergeTomlServer(undefined, options);
+    expect(mergeTomlServer(first.text, options).changed).toBe(false);
+  });
+
+  it.each([
+    "[mcp_servers.aftercheck] # follow-ups\n",
+    '[ mcp_servers."aftercheck" ]\n',
+    '[mcp_servers]\naftercheck = { command = "npx" }\n',
+    'mcp_servers.aftercheck.command = "npx"\n',
+    'mcp_servers = { aftercheck = { command = "npx" } }\n',
+  ])("mergeTomlServer never adds a second one to %j", (existing) => {
+    expect(mergeTomlServer(existing, { file: "config.toml", name: "aftercheck", command: "npx", args: [] })).toEqual({ text: existing, changed: false });
+  });
+
+  it("mergeTomlServer won't break a file that has its servers on one line, and isn't confused by other tables", () => {
+    const options = { file: "config.toml", name: "aftercheck", command: "npx", args: [] };
+    expect(() => mergeTomlServer('mcp_servers = { fs = { command = "x" } }\n', options)).toThrow("on one line");
+    expect(mergeTomlServer('[tools]\naftercheck = true\n[mcp_servers]\n[mcp_servers.db]\ncommand = "db"\n', options).changed).toBe(true);
+  });
+
+  it("mergeSnippet replaces only a whole block, and mergeHooks reads a file that starts with a byte order mark", () => {
+    const orphan = `${SNIPPET.split("\n")[0]}\nold\n\n# House rules\nNever force-push.\n`;
+    const twice = mergeSnippet(mergeSnippet(orphan, SNIPPET).text, SNIPPET.replace("Follow-ups", "Follow-ups v2")).text;
+    expect(twice).toContain("Never force-push.");
+    expect(twice).toContain("Follow-ups v2");
+    expect(JSON.parse(mergeHooks('\uFEFF{"a":1}', [{ event: "Stop", command: "x", timeout: 1, markers: ["x"] }], "hooks.json").text)).toMatchObject({ a: 1 });
   });
 });

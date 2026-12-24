@@ -16,8 +16,25 @@ describe("redact", () => {
     ["ghp_abcdefghijklmnopqrstuvwxyz0123", "[redacted]"],
     ["github_pat_11ABCDEFG0123456789_abcdef", "[redacted]"],
     ["Authorization: Bearer abc.def.ghi-123", "Authorization: Bearer [redacted]"],
+    ["Rotate postgres://admin:hunter2secret@db.example.com/app", "Rotate postgres://admin:[redacted]@db.example.com/app"],
+    ["AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI set?", "AWS_SECRET_ACCESS_KEY=[redacted] set?"],
+    ["Open /x?token=abcdef&page=2", "Open /x?token=[redacted]&page=2"],
+    ["use password='two words' there", "use password=[redacted] there"],
+    ["whsec_abcdefghijkl1234 and hf_abcdefghijkl1234", "[redacted] and [redacted]"],
+    ["post to https://hooks.slack.com/services/T0/B0/xyz now", "post to [redacted] now"],
+    ["-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY----- end", "[redacted] end"],
   ])("removes token shapes: %s", (input, output) => {
     expect(redact(input)).toBe(output);
+  });
+
+  it.each([
+    "Test the token verification on staging",
+    "Review the bearer authentication change",
+    "Decide whether the npm-publish-workflow file goes in",
+    "Open http://localhost:3000/a@b and set max_tokens=128000",
+    "Pick a password for the new account",
+  ])("leaves ordinary words alone: %s", (text) => {
+    expect(redact(text)).toBe(text);
   });
 
   it("formats unknown errors", () => {

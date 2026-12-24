@@ -14,8 +14,8 @@ plugin too.)
 ## What the plugin adds
 
 - **SessionStart hook:** in a project with follow-ups, lists the ones that are due (a one-line message for you, the details
-  for Claude), what earlier sessions left for you, and for Claude the project's newest results. It says nothing in other
-  projects.
+  for Claude), what earlier sessions left for you, and for Claude the project's newest results. In
+  other projects it says nothing, except once a day when something on your list is due elsewhere.
 - **The follow-up guard (Stop hook):** when Claude ends a turn by deferring a check and nothing was recorded, it asks
   Claude once to record a follow-up. About 40 ms, no network. `AFTERCHECK_GUARD=off` turns it off.
 - **Your list:** once `npx aftercheck` has made it, the same hook keeps what Claude's message leaves for you ("Waiting on

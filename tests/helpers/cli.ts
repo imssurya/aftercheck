@@ -33,7 +33,8 @@ export async function runCli(args: readonly string[], options: CliOptions): Prom
     ask: options.ask,
     run: options.run ?? ((program) => ({ ok: false, stdout: "", stderr: `${program}: not in tests` })),
     cwd: options.cwd,
-    env: options.env ?? {},
+    // A beta says "npx aftercheck@next"; the tests are about the rest of the text.
+    env: { AFTERCHECK_CLI: "npx aftercheck", ...options.env },
     now: options.now ?? new Date("2026-12-06T09:00:00Z"),
     fetch: options.fetch ?? globalThis.fetch,
     isTTY: options.isTTY ?? false,

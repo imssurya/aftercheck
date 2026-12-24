@@ -27,7 +27,7 @@
   project, and offers to keep that list up to date: your own list in `~/.aftercheck`, the plugin in Claude Code, and hooks and
   tools in Codex and Antigravity. It shows every change first if you want, and never asks anything without a terminal
   (`--yes` sets it up without asking). After that, `npx aftercheck` is your list.
-- **One command to leave: `npx aftercheck remove`.** It takes all of that out again and gives your settings files back as they were.
+- **One command to leave: `npx aftercheck remove`.** It takes all of that out again. Your other settings stay the same.
   Your list stays unless you say `--with-list`.
 - **A README you can finish**, with the rest in [`docs/`](docs).
 - **`help` shows the 7 everyday commands**, `help --all` every command. `init` in a repo without agent files sets up the agents
@@ -48,6 +48,9 @@
 - **`run:` on agent checks** names the script that prints the numbers. aftercheck shows it to the agent and never runs it.
 - **Ready for Windows.** The hooks `init` writes for Claude Code no longer need a shell, Codex gets its own Windows command, and
   the commands that reopen a chat work in PowerShell. The tests now run on Windows and Mac as well as Linux.
+- **More kinds of keys are blanked out** in what's shown and kept: passwords in web and database addresses, `NAME_SECRET=…`, and
+  keys from Slack, Stripe, Hugging Face, SendGrid and DigitalOcean. "token verification" isn't taken for one any more.
+- **18.9% is 0.189**, not 0.18899999999999997, so a reading that's exactly on the line passes.
 - **`scan --pick`** goes through the forgotten checks one by one and records the ones you choose.
 - Files that use the new fields need 0.5.0 or later: older versions report them as invalid.
 - **Worktrees see their main checkout's follow-ups.**
