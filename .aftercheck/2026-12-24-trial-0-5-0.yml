@@ -3,17 +3,17 @@
 # Close it: npx aftercheck done 2026-12-24-trial-0-5-0 --note "what happened"
 title: Did the two-week 0.5.0 trial pass?
 due: 2027-01-07
-expect: Every follow-up is seen on its day, no dated check lives only in notes, at most one wrong guard stop a week, and at least half of the new follow-ups are measured
+expect: Every follow-up is seen on its day, no dated check lives only in notes, at most one wrong guard stop a week, at least half of the new follow-ups are measured, the author opened the list on most working days, and at most 2 in 10 things under "Your turn" were wrong
 if_pass: Fix what was annoying, bump to 0.5.0 and prepare the release
 if_fail: Fix the part that failed and run the trial for another week before releasing
 change:
-  summary: 0.5.0 trial on the author's own projects, with the full plugin and the menu bar app
+  summary: 0.5.0 trial on the author's own projects, with the full plugin, the menu bar app, "Your turn", lists by project and earlier results
   shipped: 2026-12-24
 checks:
   - source: agent
-    name: The trial's four rules
-    measure: Ask the author, then compare with the follow-ups in ~/.aftercheck created since 24 Dec 2026. late_seen = follow-ups first seen after their due day. only_in_notes = dated checks found in notes but not recorded. wrong_stops = guard stops that weren't needed, over the two weeks (the count so far is in STATUS.md). measured_share = share of the new follow-ups with a measured check, as a fraction.
-    pass: late_seen == 0 and only_in_notes == 0 and wrong_stops <= 2 and measured_share >= 0.5
+    name: The trial's six rules
+    measure: Ask the author, then compare with the follow-ups in ~/.aftercheck created since 24 Dec 2026. late_seen = follow-ups first seen after their due day. only_in_notes = dated checks found in notes but not recorded. wrong_stops = guard stops that weren't needed, since the copy was refreshed on 24 Dec 2026 (the count is in STATUS.md). measured_share = share of the new follow-ups with a measured check, as a fraction. opened_share = working days on which the author opened the list by themselves, as a fraction. wrong_share = things under "Your turn" that weren't for the author, as a fraction of about 20 they judge again.
+    pass: late_seen == 0 and only_in_notes == 0 and wrong_stops <= 2 and measured_share >= 0.5 and opened_share > 0.5 and wrong_share <= 0.2
   - source: manual
     items:
       - The author has said what was annoying in the two weeks

@@ -9,6 +9,7 @@ if_fail: Fix that agent's hook, or take its guard out of the README before 0.5.0
 checks:
   - source: manual
     items:
+      - "In each: end a chat with a list under \"Waiting on you:\"; `aftercheck next` shows it with the command that reopens the chat"
       - "Codex: in a test project, have it answer only: Merged. Check the error rate in 3 days."
       - "Antigravity: the same"
       - "Gemini CLI: the same, and its hook label is short (aftercheck)"
