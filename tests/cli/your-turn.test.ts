@@ -8,6 +8,7 @@ import { projectFolderName } from "../../src/scan/sessions.js";
 import { runCli } from "../helpers/cli.js";
 import type { CliRun } from "../helpers/cli.js";
 import { tempFolder } from "../helpers/temp.js";
+import { THEN } from "../helpers/native.js";
 
 const NOW = new Date("2026-12-24T09:00:00Z");
 const TOMORROW = new Date("2026-12-25T09:00:00Z");
@@ -58,10 +59,10 @@ describe("your turn", () => {
       "Your turn",
       "- Test the upload on your phone.  (shop, Claude, today)",
       `  ${first}`,
-      `  cd '${path.join(base, "shop")}' && claude --resume s1`,
+      `  cd '${path.join(base, "shop")}'${THEN}claude --resume s1`,
       "- Approve the privacy text.  (shop, Claude, today)",
       `  ${second}`,
-      `  cd '${path.join(base, "shop")}' && claude --resume s1`,
+      `  cd '${path.join(base, "shop")}'${THEN}claude --resume s1`,
     ]);
   });
 
@@ -163,7 +164,7 @@ describe("the first look", () => {
     expect(run.stdout).toContain("Read 1 Claude Code chat from the last 14 days. Nothing left this computer.");
     expect(run.stdout).toContain("2 things are waiting for you in this project.");
     // Both come from one chat, so where they're from and how to go back is said once.
-    expect(run.stdout).toMatch(/- Test the upload on your phone\.\n- [^\n]+\n {2}Claude, [^\n]+\n {2}cd '[^']+' && claude --resume s7\n/);
+    expect(run.stdout).toMatch(/- Test the upload on your phone\.\n- [^\n]+\n {2}Claude, [^\n]+\n {2}cd '[^']+'(?: &&|;) claude --resume s7\n/);
     expect(run.stdout).toContain("npx aftercheck --yes");
     expect(await readdir(base)).not.toContain("other");
   });

@@ -136,7 +136,7 @@ describe("what the board does", () => {
     const before = await board();
     expect(before.dueCount).toBe(2);
     expect(before.yourTurn).toMatchObject([{ text: "Test the upload", project: "web" }, { text: "Approve the text" }]);
-    expect(before.yourTurn[0]?.reopen).toMatch(/^cd '.*web' && .*codex'? resume s1$/);
+    expect(before.yourTurn[0]?.reopen).toMatch(/^cd '.*web'(?: &&|;) .*codex'? resume s1$/);
     const [first, second] = before.yourTurn.map(({ id }) => id);
     expect(await act({ action: "turn-done", id: first })).toMatchObject({ status: 200, message: "Done, off your list." });
     expect(await act({ action: "turn-later", id: second, until: "3d" })).toMatchObject({ status: 200, message: "Now a check, due 2026-12-27." });

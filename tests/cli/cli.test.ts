@@ -5,6 +5,7 @@ import { COMMANDS } from "../../src/cli/main.js";
 import { runCli } from "../helpers/cli.js";
 import { fixtureFetch } from "../helpers/fixture-fetch.js";
 import { tempFolder, tempRepo } from "../helpers/temp.js";
+import { native } from "../helpers/native.js";
 
 const NOW = new Date("2026-12-06T09:00:00Z");
 const DUE_FILE = [
@@ -71,7 +72,7 @@ describe("cli", () => {
       { cwd: repo, now: NOW },
     );
     expect(result.stderr).toBe("");
-    expect(result.stdout).toContain("Created .aftercheck/2026-12-06-photos-still-load.yml (due 2026-12-11)");
+    expect(result.stdout).toContain(native("Created .aftercheck/2026-12-06-photos-still-load.yml (due 2026-12-11)"));
     const text = await readFile(path.join(repo, ".aftercheck/2026-12-06-photos-still-load.yml"), "utf8");
     expect(text).toContain("change:\n  pr: 412\n  shipped: 2026-12-04\n");
     expect(text).toContain("  - source: sentry\n    project: mobile-app\n    window: 7d\n");
@@ -104,7 +105,7 @@ describe("cli", () => {
     const list = await runCli(["list"], { cwd: repo, now: NOW });
     expect(list.stdout).toContain("due      2026-12-06  2026-12-04-photos");
     expect(list.stdout).toContain("upcoming 2026-12-20  2026-12-05-later");
-    expect(list.stderr).toContain(".aftercheck/2026-12-05-broken.yml is invalid and was skipped");
+    expect(list.stderr).toContain(native(".aftercheck/2026-12-05-broken.yml is invalid and was skipped"));
 
     const due = await runCli(["due"], { cwd: repo, now: NOW });
     expect(due.stdout).toContain("1 follow-up is due:\n- Photos still load (due today)");
@@ -227,7 +228,7 @@ describe("cli", () => {
     const cwd = await tempFolder();
     const env = { HOME: home };
     const dry = await runCli(["init", "--private", "--agents", "codex,gemini", "--dry-run"], { cwd, env });
-    expect(dry.stdout).toMatch(/create\s+~\/\.codex\/hooks\.json/);
+    expect(dry.stdout).toMatch(/create\s+~[\\/]\.codex[\\/]hooks\.json/);
     expect(dry.stdout).toContain("nothing written");
     expect(await readdir(home)).toEqual([]);
 
@@ -324,7 +325,7 @@ describe("cli", () => {
     const repo = await tempRepo({ ".aftercheck/2026-12-01-calls.yml": file });
     const ok = await runCli(["record", "calls", "--value", "rate=18%", "--evidence", "Dashboard, week 1"], { cwd: repo, now: NOW });
     expect(ok.stdout).toContain("✅ Calls: rate 0.18 (measured 2026-12-06)");
-    expect(ok.stdout).toContain("Commit .aftercheck/2026-12-01-calls.yml");
+    expect(ok.stdout).toContain(native("Commit .aftercheck/2026-12-01-calls.yml"));
     expect(await runCli(["record", "calls", "--value", "rate=lots", "--evidence", "x"], { cwd: repo, now: NOW })).toMatchObject({ code: 2 });
     expect((await runCli(["record", "calls", "--value", "rate=1"], { cwd: repo, now: NOW })).stderr).toContain("Say where the numbers come from");
   });

@@ -398,12 +398,16 @@ export function privateProjects(env) {
     const projects = home ? path.join(home, "projects") : undefined;
     return projects && existsSync(projects) ? projects : undefined;
 }
+/** A full path, with the drive in capitals: Windows programs write the same folder as "c:\\shop" and "C:\\shop". */
+export function fullPath(file) {
+    return path.resolve(file).replace(/^[a-z]:/, (drive) => drive.toUpperCase());
+}
 function realPath(file) {
     try {
-        return realpathSync(file);
+        return fullPath(realpathSync(file));
     }
     catch {
-        return path.resolve(file);
+        return fullPath(file);
     }
 }
 /** The private folder for a project: its name, plus a hash of its path to tell two "web" folders apart. */
@@ -424,14 +428,15 @@ function mainCheckoutOf(gitFile) {
     }
 }
 export function placeOf(start) {
-    let current = path.resolve(start);
+    const folder = fullPath(start);
+    let current = folder;
     for (;;) {
         const git = path.join(current, ".git");
         if (existsSync(git))
             return { root: current, isGit: true, mainCheckout: mainCheckoutOf(git) };
         const parent = path.dirname(current);
         if (parent === current)
-            return { root: path.resolve(start), isGit: false };
+            return { root: folder, isGit: false };
         current = parent;
     }
 }

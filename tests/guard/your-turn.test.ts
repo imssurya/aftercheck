@@ -156,7 +156,8 @@ describe("the end of a turn", () => {
   it("only this account can read it, and keys are taken out", async () => {
     end("**Waiting on you:**\n- Put sk-ant-api03-abcdefghijklmnop1234 in the settings.");
     expect((await saved())["claude-s1.json"]?.items).toEqual([{ kind: "list", text: "Put [redacted] in the settings." }]);
-    expect((await stat(path.join(base, "home/.aftercheck/your-turn/claude-s1.json"))).mode & 0o777).toBe(0o600);
+    // Windows has no such modes: there, a home folder is its owner's to begin with.
+    expect((await stat(path.join(base, "home/.aftercheck/your-turn/claude-s1.json"))).mode & 0o777).toBe(process.platform === "win32" ? 0o666 : 0o600);
   });
 
   it("keeps nothing when it's turned off, or without private follow-ups", async () => {

@@ -8,7 +8,7 @@ import type { CliRun } from "../helpers/cli.js";
 import { tempFolder, tempRepo } from "../helpers/temp.js";
 
 const NOW = new Date("2026-12-23T09:00:00Z");
-const REPO = "/home/dev/shop";
+const REPO = path.resolve("/home/dev/shop");
 
 interface TurnSpec {
   day: string;
@@ -81,7 +81,7 @@ describe("aftercheck scan", () => {
     const sessions = {
       [`${HERE}/s1`]: transcript({ day: "2026-12-18", says: "Check the crash rate tomorrow." }, { day: "2026-12-19", says: "Keep an eye on the queue length." }, { day: "2026-12-19", says: "Compare the bills on 4 January." }),
       [`${HERE}/s2`]: transcript({ day: "2026-12-20", says: "Pushed. Keep an eye on the error rate." }),
-      [`${HERE}-web/s3`]: transcript({ day: "2026-12-22", says: "Done.", cwd: "/home/dev/blog" }),
+      [`${HERE}-web/s3`]: transcript({ day: "2026-12-22", says: "Done.", cwd: path.resolve("/home/dev/blog") }),
     };
     const { waiting, earlier } = JSON.parse((await scanWith(sessions, ["--json"])).stdout);
     expect(texts(waiting)).toEqual(["Keep an eye on the error rate.", "Compare the bills on 4 January."]);
@@ -242,9 +242,9 @@ describe("aftercheck scan with other agents", () => {
       },
     });
     expect(result.stdout).toContain("Read 3 chats (1 Claude Code, 1 Codex, 1 Gemini CLI) from the last 14 days.");
-    expect(result.stdout).toMatch(/Check the prices on 4 January\..*\n {2}Codex, 3 days ago\n {2}cd '.*' && \S*codex'? resume codex-1\n/);
-    expect(result.stdout).toMatch(/Check the invoices on 5 January\..*\n {2}Gemini, 2 days ago\n {2}cd '.*' && gemini --resume gemini-1\n/);
-    expect(result.stdout).toMatch(/Check the crash rate on 6 January\..*\n {2}Claude, yesterday\n {2}cd '.*' && claude --resume s1\n/);
+    expect(result.stdout).toMatch(/Check the prices on 4 January\..*\n {2}Codex, 3 days ago\n {2}cd '.*'(?: &&|;) \S*codex'? resume codex-1\n/);
+    expect(result.stdout).toMatch(/Check the invoices on 5 January\..*\n {2}Gemini, 2 days ago\n {2}cd '.*'(?: &&|;) gemini --resume gemini-1\n/);
+    expect(result.stdout).toMatch(/Check the crash rate on 6 January\..*\n {2}Claude, yesterday\n {2}cd '.*'(?: &&|;) claude --resume s1\n/);
   });
 
   it("leaves out Codex subagents, other projects and what was recorded", async () => {
@@ -252,7 +252,7 @@ describe("aftercheck scan with other agents", () => {
     const files = {
       [`${DAY}/rollout-1.jsonl`]: codex({ thread_source: "subagent" }, "Keep an eye on A."),
       [`${DAY}/rollout-2.jsonl`]: codex({ source: { subagent: "review" } }, "Keep an eye on B."),
-      [`${DAY}/rollout-3.jsonl`]: codex({ cwd: "/home/dev/blog" }, "Keep an eye on C."),
+      [`${DAY}/rollout-3.jsonl`]: codex({ cwd: path.resolve("/home/dev/blog") }, "Keep an eye on C."),
       [`${DAY}/rollout-4.jsonl`]: codex({}, "Keep an eye on D.", record),
       ".codex/archived_sessions/rollout-5.jsonl": codex({}, "Keep an eye on E."),
     };

@@ -5,11 +5,12 @@ import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import { listProjects } from "../../src/core/projects.js";
 import { resolveStore } from "../../src/core/store.js";
-import { mayBeDue, stopGuard } from "../../src/guard/stop-guard.js";
+import { mayBeDue, placeOf, privateDir, stopGuard } from "../../src/guard/stop-guard.js";
 import { createTools } from "../../src/mcp/tools.js";
 import { runCli } from "../helpers/cli.js";
 import type { CliRun } from "../helpers/cli.js";
 import { tempFolder, tempRepo } from "../helpers/temp.js";
+import { native } from "../helpers/native.js";
 
 const NOW = new Date("2026-12-24T09:00:00Z");
 const ADD = ["--expect", "it holds"];
@@ -37,7 +38,7 @@ beforeEach(async () => {
 describe("without the private store", () => {
   it("keeps to the repo and writes nothing in the home folder", async () => {
     const added = await cli("shop", "add", "Orders", "--due", "today", ...ADD);
-    expect(added.stdout).toContain("Created .aftercheck/2026-12-24-orders.yml");
+    expect(added.stdout).toContain(native("Created .aftercheck/2026-12-24-orders.yml"));
     expect(added.stdout).toContain("Commit it with the change.");
     expect(await readdir(env.HOME ?? "")).toEqual([]);
     expect(await listProjects(env)).toEqual([]);
@@ -46,7 +47,7 @@ describe("without the private store", () => {
   it("a worktree reads its main checkout's follow-ups, and adds to its own branch", async () => {
     await cli("shop", "add", "Orders", "--due", "today", ...ADD);
     expect(await dueIn("shop-fix")).toEqual(["Orders"]);
-    expect((await cli("shop-fix", "add", "Fix", "--due", "today", ...ADD)).stdout).toContain("Created .aftercheck/2026-12-24-fix.yml");
+    expect((await cli("shop-fix", "add", "Fix", "--due", "today", ...ADD)).stdout).toContain(native("Created .aftercheck/2026-12-24-fix.yml"));
     expect(await dueIn("shop-fix")).toEqual(["Fix"]);
   });
 });
@@ -57,14 +58,21 @@ describe("the private store", () => {
   });
 
   it("is set up once, and says how to use it everywhere", async () => {
-    expect((await cli("oss", "init", "--private")).stdout).toContain("~/.aftercheck is already set up.");
+    expect((await cli("oss", "init", "--private")).stdout).toContain(native("~/.aftercheck is already set up."));
     const run = await runCli(["init", "--private"], { cwd: base, env: { HOME: base }, now: NOW });
     expect(run.stdout).toContain("Created .aftercheck.");
   });
 
+  it("keeps one list for a folder, however Windows writes its drive", async () => {
+    const shop = path.join(base, "shop");
+    const lower = shop.replace(/^[A-Z]:/, (drive) => drive.toLowerCase());
+    expect(placeOf(lower).root).toBe(shop);
+    expect(privateDir("p", lower)).toBe(privateDir("p", shop));
+  });
+
   it("works in a folder outside git, and in the folders below it", async () => {
     const added = await cli("oss", "add", "Check the PR replies", "--due", "today", ...ADD);
-    expect(added.stdout).toMatch(/Created ~\/\.aftercheck\/projects\/oss-[0-9a-f]{6}\/2026-12-24-check-the-pr-replies\.yml/);
+    expect(added.stdout).toMatch(/Created ~[\\/]\.aftercheck[\\/]projects[\\/]oss-[0-9a-f]{6}[\\/]2026-12-24-check-the-pr-replies\.yml/);
     expect(added.stdout).toContain("Kept privately, only on this machine.");
     expect(await dueIn("oss")).toEqual(["Check the PR replies"]);
     expect(await dueIn("oss/tools")).toEqual(["Check the PR replies"]);
@@ -105,7 +113,7 @@ describe("the private store", () => {
     expect((await cli("oss", "run", "prices")).stdout).toContain("Prices");
     const done = await cli("oss", "done", "prices", "--note", "fine");
     expect(done.stdout).toContain("Closed 2026-12-24-prices: fine");
-    expect(done.stdout).toContain("Kept privately in ~/.aftercheck/projects/web-");
+    expect(done.stdout).toContain(native("Kept privately in ~/.aftercheck/projects/web-"));
     expect(await dueIn("web")).toEqual([]);
     expect((await cli("oss", "done", "nothing-like-this")).stderr).toContain('No follow-up "nothing-like-this"');
   });
@@ -114,7 +122,7 @@ describe("the private store", () => {
     await mkdir(path.join(base, "shop/.aftercheck"));
     await writeFile(path.join(base, "shop/.aftercheck/README.md"), "mine");
     await cli("shop", "add", "Orders", "--due", "today", ...ADD);
-    expect((await cli("shop", "move", "--private")).stdout).toContain("Moved 1 follow-up to ~/.aftercheck/projects/shop-");
+    expect((await cli("shop", "move", "--private")).stdout).toContain(native("Moved 1 follow-up to ~/.aftercheck/projects/shop-"));
     expect(await readdir(path.join(base, "shop"))).toEqual([".git"]);
     expect(await dueIn("shop-fix")).toEqual(["Orders"]);
     expect((await cli("shop", "move", "--repo")).stdout).toContain("Commit the folder");

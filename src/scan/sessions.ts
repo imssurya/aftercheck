@@ -163,8 +163,9 @@ const claude: SessionSource = {
     const home = homeOf(env);
     const config = env.CLAUDE_CONFIG_DIR ?? (home && path.join(home, ".claude"));
     if (!config) return [];
-    const prefix = root === undefined ? "" : projectFolderName(root);
-    const folders = (await foldersIn(path.join(config, "projects"))).filter((folder) => path.basename(folder).startsWith(prefix));
+    // Windows writes the same drive as "c:" and "C:"; the folders each turn ran in are compared later.
+    const prefix = root === undefined ? "" : projectFolderName(root).toLowerCase();
+    const folders = (await foldersIn(path.join(config, "projects"))).filter((folder) => path.basename(folder).toLowerCase().startsWith(prefix));
     return (await Promise.all(folders.map((folder) => recentFiles(folder, /\.jsonl$/, since)))).flat();
   },
   async read(file) {

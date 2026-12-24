@@ -6,7 +6,8 @@ import { afterEach } from "vitest";
 const created: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(created.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  // Windows won't remove a folder that a git we started is still in, so it tries again.
+  await Promise.all(created.splice(0).map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })));
 });
 
 /** A throwaway folder that looks like a git repo, removed after the test. */

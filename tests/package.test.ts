@@ -74,7 +74,7 @@ describe("package and integration files", () => {
 
   it("keeps the directory plugin content-only, as unverified accounts need", () => {
     // The Claude plugin directory accepts hooks, MCP servers and scripts only from Verified organizations.
-    const files = readdirSync(new URL("../directory-plugin/", import.meta.url), { recursive: true }).map(String);
+    const files = readdirSync(new URL("../directory-plugin/", import.meta.url), { recursive: true }).map((file) => String(file).replaceAll("\\", "/"));
     const allowed = /\.(md|json|png)$|^\.DS_Store$/; // Finder leaves .DS_Store behind; git ignores it.
     expect(files.filter((file) => !allowed.test(file) && !/^(\.claude-plugin|skills|commands|skills\/aftercheck)$/.test(file))).toEqual([]);
     expect(files).not.toContain(".mcp.json");
