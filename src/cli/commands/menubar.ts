@@ -183,7 +183,7 @@ export async function menubarCommand(args: string[], io: CliIo): Promise<number>
   const atLogin = !values["no-login"];
   await install(context, places, atLogin);
   context.out(`${context.style("Installed", "green")} ${relativePath(context, places.app)}. Look for the clock with a checkmark in your menu bar.`);
-  context.out(`macOS asks once whether it may send notifications.${atLogin ? " It starts by itself when you log in." : ""}`);
+  context.out(`macOS asks once whether it may send notifications. Missed it? Right-click the icon.${atLogin ? " It starts by itself when you log in." : ""}`);
   context.out(context.style(`Update it by running this again. Remove it: ${context.cli} menubar --uninstall`, "dim"));
   return 0;
 }

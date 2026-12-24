@@ -19,6 +19,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Every run inherits this, so a private store on this machine is never read or written.
+process.env.AFTERCHECK_HOME = path.join(os.tmpdir(), "aftercheck-eval-no-private-store");
 const { stopGuard } = await import(path.join(ROOT, "dist/guard/stop-guard.js"));
 
 const { values: args } = parseArgs({

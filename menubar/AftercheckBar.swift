@@ -111,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, WKN
     return WKWebView(frame: NSRect(x: 0, y: 0, width: 380, height: 560), configuration: configuration)
   }()
   private let morning = 9
+  private var notificationsAreOff = false
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     let image = NSImage(systemSymbolName: "clock.badge.checkmark", accessibilityDescription: nil)
@@ -178,6 +179,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, WKN
   private func showMenu() {
     let menu = NSMenu()
     menu.addItem(withTitle: "Open in browser", action: #selector(openInBrowser), keyEquivalent: "").target = self
+    if notificationsAreOff {
+      menu.addItem(withTitle: "Turn on notifications…", action: #selector(openNotificationSettings), keyEquivalent: "").target = self
+    }
     menu.addItem(.separator())
     menu.addItem(withTitle: "Quit aftercheck", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
     item.menu = menu
@@ -187,6 +191,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, WKN
 
   @objc private func openInBrowser() {
     if let url = server.url { NSWorkspace.shared.open(url) }
+  }
+
+  /// macOS asks only once. After a no, only the person can turn them on, in System Settings.
+  @objc private func openNotificationSettings() {
+    let page = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "")"
+    if let url = URL(string: page) { NSWorkspace.shared.open(url) }
   }
 
   /// Without an Edit menu, Cmd+C and Cmd+V don't work in the panel's text fields.
@@ -212,6 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, WKN
   private func refresh() async {
     guard let board = await server.load() else { return }
     show(count: board.dueCount)
+    notificationsAreOff = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
     await notifyOnceToday(board)
   }
 

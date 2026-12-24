@@ -10,6 +10,8 @@ const root = new URL("..", import.meta.url).pathname;
 const work = mkdtempSync(path.join(tmpdir(), "aftercheck-smoke-"));
 const repo = path.join(work, "repo");
 mkdirSync(path.join(repo, ".git"), { recursive: true });
+// Every command below inherits this, so a private store on this machine is never read or written.
+process.env.AFTERCHECK_HOME = path.join(work, "no-private-store");
 
 function step(name, fn) {
   process.stdout.write(`- ${name} … `);
