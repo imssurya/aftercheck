@@ -12,6 +12,7 @@ const token = sessionStorage.getItem(KEY) ?? "";
 
 const heading = document.getElementById("heading");
 const list = document.getElementById("list");
+const logo = document.getElementById("logo");
 const messageLine = document.getElementById("message");
 
 let board;
@@ -60,6 +61,13 @@ function whenText(due) {
   return days === 1 ? "tomorrow" : `in ${days} days`;
 }
 
+/** Plays the logo's wink from the start. Reading the size makes the browser notice that the class was gone. */
+function wink() {
+  logo.classList.remove("wink");
+  logo.getBoundingClientRect();
+  logo.classList.add("wink");
+}
+
 async function act(body) {
   for (const button of list.querySelectorAll("button")) button.disabled = true;
   try {
@@ -69,6 +77,7 @@ async function act(body) {
     draw();
     heading.focus();
     say(answer.message);
+    if (body.action === "done" && body.result !== "fail") wink();
   } catch (error) {
     for (const button of list.querySelectorAll("button")) button.disabled = false;
     say(error.message, true);

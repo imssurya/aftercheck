@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- docs/icon.svg, coming alive once: it looks around, then winks. Without animation, or with reduced motion, it's the plain logo. -->
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      .face, .open { transform-origin: 512px 512px; animation: 3.2s ease-in-out 0.4s both; }
+      .face { animation-name: tilt; }
+      .eyes { animation: look 3.2s ease-in-out 0.4s both; }
+      .open { transform-origin: 650px 496px; animation-name: shut; }
+      .tick { stroke-dasharray: 1; animation: draw 3.2s ease-out 0.4s both; }
+    }
+    @keyframes tilt {
+      0%, 60% { transform: rotate(0deg); }
+      68% { transform: rotate(-12deg) scale(1.05, 0.96); }
+      77% { transform: rotate(-3deg) scale(0.98, 1.02); }
+      86%, 100% { transform: rotate(-6deg); }
+    }
+    @keyframes look {
+      0%, 8% { transform: translateX(0); }
+      16%, 27% { transform: translateX(-46px); }
+      37%, 48% { transform: translateX(46px); }
+      56%, 100% { transform: translateX(0); }
+    }
+    @keyframes shut {
+      0%, 59% { opacity: 1; transform: scaleY(1); }
+      64% { opacity: 1; transform: scaleY(0.15); }
+      64.1%, 100% { opacity: 0; transform: scaleY(0.15); }
+    }
+    @keyframes draw {
+      0%, 64% { opacity: 0; stroke-dashoffset: 1; }
+      64.1% { opacity: 1; stroke-dashoffset: 1; }
+      76%, 100% { opacity: 1; stroke-dashoffset: 0; }
+    }
+  </style>
+  <rect width="1024" height="1024" rx="232" fill="#46399e"/>
+  <g class="face" transform="rotate(-6 512 512)">
+    <rect x="172" y="212" width="680" height="600" rx="260" fill="#c8f24b"/>
+    <g class="eyes">
+      <ellipse cx="368" cy="496" rx="58" ry="70" fill="#46399e"/>
+      <ellipse class="open" cx="650" cy="496" rx="58" ry="70" fill="#46399e" opacity="0"/>
+    </g>
+    <path class="tick" pathLength="1" d="M 542 500 L 618 576 L 754 416" fill="none" stroke="#46399e" stroke-width="84" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

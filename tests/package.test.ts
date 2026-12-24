@@ -37,7 +37,14 @@ describe("package and integration files", () => {
   });
 
   it("uses one logo everywhere", () => {
-    expect(read("board/icon.svg")).toBe(read("docs/icon.svg"));
+    const logo = read("docs/icon.svg");
+    expect(read("board/icon.svg")).toBe(logo);
+    // The moving copies have extra parts, but every shape of the logo is in them.
+    const shapes = [...logo.matchAll(/(?: d| cx| rx| x)="[^"]+"/g)].map(([shape]) => shape);
+    expect(shapes.length).toBeGreaterThan(4);
+    for (const file of ["docs/icon-animated.svg", "board/index.html"]) {
+      for (const shape of shapes) expect(read(file)).toContain(shape);
+    }
     for (const file of ["claude-plugin/assets/icon.png", "menubar/app-icon.png"]) {
       const png = readFileSync(new URL(`../${file}`, import.meta.url));
       // Width, height and colour type 6, which has transparency.

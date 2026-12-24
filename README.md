@@ -1,4 +1,4 @@
-<img src="https://raw.githubusercontent.com/imssurya/aftercheck/main/docs/icon.svg" width="96" height="96" alt="">
+<img src="https://raw.githubusercontent.com/imssurya/aftercheck/main/docs/icon-animated.svg" width="96" height="96" alt="">
 
 # aftercheck
 
