@@ -109,7 +109,7 @@ A replay of a real run (Claude Code with the aftercheck plugin, Haiku, a repo wi
   37 of 41 runs with the guard and 20 of 39 without it (Haiku and Sonnet), with no blocks in the control runs.
   `scripts/eval-guard.mjs` re-runs it.
 
-The plugin and `npx aftercheck init` both install it.
+The full plugin and `npx aftercheck init` both install it.
 
 ## Quick start
 
@@ -209,17 +209,27 @@ whole team gets it, and re-running it changes nothing (or refreshes the guard sc
 | Devin Desktop (Windsurf) | `.devin/`, `.windsurf/`, `.windsurfrules` | `AGENTS.md` | `.devin/mcp_config.json` | |
 
 With no agent files it writes `AGENTS.md`, which most of them read. `--agents claude,cursor` picks agents yourself,
-`--no-hooks` skips the Claude Code hooks (use it if you install the plugin), `--local` puts them in
+`--no-hooks` skips the Claude Code hooks (use it if you install the full plugin), `--local` puts them in
 `settings.local.json`, and the [instructions](snippets/agents.md) tell agents to record a follow-up instead of only
 saying "check this later". It also adds the daily GitHub workflow when the repo already uses Actions.
 
-**Claude Code plugin** ([`claude-plugin/`](claude-plugin)), for just you rather than the team: the same two hooks,
-the MCP server and a skill.
+**Claude Code plugins**, for just you rather than the team. Pick one:
 
-```
-/plugin marketplace add imssurya/aftercheck
-/plugin install aftercheck@aftercheck
-```
+- **From Anthropic's plugin directory** ([`directory-plugin/`](directory-plugin)), in one step: a skill that has Claude
+  record follow-ups, and the `due`, `add` and `run` commands. It runs aftercheck 0.3.2, so it doesn't have agent checks
+  or web checks yet.
+
+  ```
+  /plugin install aftercheck-follow-ups@anthropic-plugin-directory
+  ```
+
+- **The full plugin** ([`claude-plugin/`](claude-plugin)), always the current version: the same two hooks as `init`
+  (due follow-ups at session start, and the follow-up guard), the MCP server and a skill.
+
+  ```
+  /plugin marketplace add imssurya/aftercheck
+  /plugin install aftercheck@aftercheck
+  ```
 
 The SessionStart hook prints nothing when nothing is due, never fails a session, and gives a one-line
 `systemMessage` for you plus the details for Claude. `aftercheck hook session-start --format text` prints plain text
