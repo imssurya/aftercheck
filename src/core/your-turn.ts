@@ -197,13 +197,17 @@ export function shortTitle(sentence: string): string {
   return `${sentence.slice(0, TITLE_LENGTH).replace(/\s+\S*$/, "")}…`;
 }
 
-/** Turns an item into a check with a date. Always a private one: it comes from a chat, so it doesn't belong in a repo. */
+/** Makes something from a chat a check with a date. Always a private one: a chat's words don't belong in a repo. */
+export async function recordPrivately({ root, text, due }: { root: string; text: string; due: string }, { env, now }: YourTurnOptions): Promise<LoadedFollowup> {
+  const stores = await projectStores(root, env);
+  if (!stores) throw new FollowupNotFoundError("Set up private follow-ups first: aftercheck init --private");
+  const title = shortTitle(text);
+  return addFollowup(stores.private, { title, due, expect: title === text ? "Done" : text }, localDate(now));
+}
+
 export async function postponeTurnItem(id: string, due: string, options: YourTurnOptions): Promise<LoadedFollowup> {
   const item = await findTurnItem(id, options);
-  const stores = await projectStores(item.root, options.env);
-  if (!stores) throw new FollowupNotFoundError("Set up private follow-ups first: aftercheck init --private");
-  const title = shortTitle(item.text);
-  const created = await addFollowup(stores.private, { title, due, expect: title === item.text ? "Done" : item.text }, localDate(options.now));
+  const created = await recordPrivately({ ...item, due }, options);
   await closeTurnItem(id, options);
   return created;
 }

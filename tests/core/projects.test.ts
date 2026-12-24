@@ -60,7 +60,6 @@ describe("the private store", () => {
     expect((await cli("oss", "init", "--private")).stdout).toContain("~/.aftercheck is already set up.");
     const run = await runCli(["init", "--private"], { cwd: base, env: { HOME: base }, now: NOW });
     expect(run.stdout).toContain("Created .aftercheck.");
-    expect(run.stdout).toContain("/plugin install aftercheck@aftercheck");
   });
 
   it("works in a folder outside git, and in the folders below it", async () => {

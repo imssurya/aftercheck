@@ -164,7 +164,7 @@ describe("the first look", () => {
     expect(run.stdout).toContain("2 things are waiting for you in this project.");
     // Both come from one chat, so where they're from and how to go back is said once.
     expect(run.stdout).toMatch(/- Test the upload on your phone\.\n- [^\n]+\n {2}Claude, [^\n]+\n {2}cd '[^']+' && claude --resume s7\n/);
-    expect(run.stdout).toContain("init --private");
+    expect(run.stdout).toContain("npx aftercheck --yes");
     expect(await readdir(base)).not.toContain("other");
   });
 

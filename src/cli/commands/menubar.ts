@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -171,6 +172,17 @@ async function removeInstalled({ app, agent }: Places): Promise<boolean> {
   return ours === true;
 }
 
+/** Is the menu bar app installed, so that `aftercheck remove` should take it out? */
+export function hasMenubarApp(env: CliIo["env"]): boolean {
+  return process.platform === "darwin" && env.HOME !== undefined && existsSync(placesIn(env.HOME).app);
+}
+
+export async function removeMenubarApp(env: CliIo["env"]): Promise<boolean> {
+  const removed = env.HOME !== undefined && (await removeInstalled(placesIn(env.HOME)));
+  if (removed) run("defaults", ["delete", BUNDLE_ID]);
+  return removed;
+}
+
 async function install(context: CommandContext, places: Places, { atLogin, agent }: InstallOptions): Promise<void> {
   if (!run("xcrun", ["--find", "swiftc"]).ok) {
     throw new UsageError(`Apple's command line tools are missing. Install them with: xcode-select --install\nOr open the same list in a browser: ${context.cli} board`);
@@ -212,8 +224,7 @@ export async function menubarCommand(args: string[], io: CliIo): Promise<number>
   if (!io.env.HOME) throw new UsageError("Your home folder isn't set (HOME).");
   const places = placesIn(io.env.HOME);
   if (values.uninstall) {
-    const removed = await removeInstalled(places);
-    if (removed) run("defaults", ["delete", BUNDLE_ID]);
+    const removed = await removeMenubarApp(io.env);
     context.out(removed ? "Removed the menu bar app. Your follow-ups are untouched." : "The menu bar app isn't installed.");
     return 0;
   }

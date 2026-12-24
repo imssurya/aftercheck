@@ -3,12 +3,23 @@
  * --dry-run can show them), then writes them.
  */
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Env } from "../guard/stop-guard.js";
 import { AGENTS, detectAgents } from "./agents.js";
 import type { AgentId, AgentSetup, HookSetup, InstructionFile, McpTarget } from "./agents.js";
-import { mergeHooks, mergeJsonServer, mergeNamedHooks, mergeSnippet, mergeTomlServer, SetupError } from "./writers.js";
+import {
+  mergeHooks,
+  mergeJsonServer,
+  mergeNamedHooks,
+  mergeSnippet,
+  mergeTomlServer,
+  removeHooks,
+  removeJsonServer,
+  removeNamedHooks,
+  removeTomlServer,
+  SetupError,
+} from "./writers.js";
 import type { HookSpec, Merged } from "./writers.js";
 
 /** What setting up a repo and setting up someone's own agents have in common. */
@@ -36,7 +47,7 @@ export interface SetupOptions extends CommonOptions {
   folderReadme: string;
 }
 
-const GUARD_NAME = "aftercheck-guard.mjs";
+export const GUARD_NAME = "aftercheck-guard.mjs";
 
 /** Where the follow-up guard goes. Plain `node` runs it in ~40 ms; through npx it took ~1 s per turn. */
 export function guardFile(hooksFile: string): string {
@@ -49,7 +60,7 @@ export interface PlannedChange {
   /** Relative to the repo root; absolute for someone's own agent settings. */
   file: string;
   what: string;
-  action: "create" | "update" | "unchanged" | "skip";
+  action: "create" | "update" | "unchanged" | "skip" | "delete";
   /** The new content, when something will be written. */
   text?: string;
 }
@@ -72,7 +83,7 @@ async function readIfExists(file: string): Promise<string | undefined> {
 /** Collects the changes. Two changes to one file (Gemini CLI keeps hooks and MCP servers together) build on each other. */
 class Changes {
   readonly list: PlannedChange[] = [];
-  readonly #planned = new Map<string, string>();
+  readonly #planned = new Map<string, string | undefined>();
 
   constructor(readonly root: string) {}
 
@@ -86,6 +97,16 @@ class Changes {
     }
     this.#planned.set(target, merged.text);
     this.list.push({ file, what, action: existing === undefined ? "create" : "update", text: merged.text });
+  }
+
+  /** Changes a file that's there. What `edit` gives back is the new content, or nothing to delete the file. */
+  async remove(file: string, what: string, edit: (existing: string) => string | undefined): Promise<void> {
+    const existing = this.#planned.has(file) ? this.#planned.get(file) : await readIfExists(file);
+    if (existing === undefined) return;
+    const text = edit(existing);
+    if (text === existing) return;
+    this.#planned.set(file, text);
+    this.list.push(text === undefined ? { file, what, action: "delete" } : { file, what, action: "update", text });
   }
 
   skip(file: string, what: string): void {
@@ -238,10 +259,35 @@ export async function planUserSetup(agents: readonly AgentSetup[], options: Comm
   return { agents: [...agents], detected: false, changes: changes.list, notes };
 }
 
-export async function applySetup(root: string, plan: SetupPlan): Promise<void> {
+/** Takes what `planUserSetup` added out of every agent's own settings again, and leaves the rest as it is. */
+export async function planUserRemoval(env: Env): Promise<PlannedChange[]> {
+  const changes = new Changes("");
+  for (const { name, hooks, user } of AGENTS) {
+    const folder = user?.folder(env);
+    if (!hooks || !user || !folder) continue;
+    const hooksFile = path.resolve(folder, user.hooks);
+    const mcpFile = path.resolve(folder, user.mcp.file);
+    const { mcp } = user;
+    await changes.remove(guardFile(hooksFile), `the follow-up guard (${name})`, () => undefined);
+    await changes.remove(hooksFile, `hooks (${name})`, (existing) =>
+      hooks.shape === "named" ? removeNamedHooks(existing, "aftercheck", hooksFile) : removeHooks(existing, GUARD_NAME, hooksFile),
+    );
+    await changes.remove(mcpFile, `MCP server (${name})`, (existing) =>
+      mcp.format === "toml" ? removeTomlServer(existing, "aftercheck") : removeJsonServer(existing, { file: mcpFile, key: mcp.key, name: "aftercheck" }),
+    );
+  }
+  return changes.list;
+}
+
+export async function applySetup(root: string, plan: Pick<SetupPlan, "changes">): Promise<void> {
   for (const item of plan.changes) {
-    if (item.text === undefined) continue;
     const file = path.resolve(root, item.file);
+    if (item.action === "delete") {
+      await rm(file, { force: true });
+      // The guard's folder too, when nothing else is in it.
+      if (path.basename(path.dirname(file)) === "hooks") await rmdir(path.dirname(file)).catch(() => undefined);
+    }
+    if (item.text === undefined) continue;
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, item.text);
   }

@@ -74,23 +74,23 @@ export async function scanCommand(args: string[], io: CliIo): Promise<number> {
   const days = wholeNumber(values.days, DAYS, "--days");
   const context = await createContext(io, values);
   const allProjects = values["all-projects"] ?? false;
-  const result = await scan({
+  const found = await scan({
     env: io.env,
     root: allProjects ? undefined : repoRoot(io.cwd),
     since: daysAgo(io.now, days),
     now: io.now,
   });
   if (values.review !== undefined) {
-    const likely = result.forgotten.filter((item) => item.confidence === "likely");
+    const likely = found.forgotten.filter((item) => item.confidence === "likely");
     return review(context, likely, wholeNumber(values.review, 50, "--review"));
   }
-  const forgotten = await withoutAnswered(result.forgotten, io.env);
+  const result = await withoutAnswered(found, io.env);
   if (values.pick) {
-    const open = forgotten.filter((item) => item.confidence === "likely" && !item.isEarlier);
-    return pick(context, values.all ? forgotten : open, allProjects);
+    const open = result.forgotten.filter((item) => item.confidence === "likely" && !item.isEarlier);
+    return pick(context, values.all ? result.forgotten : open, allProjects);
   }
   if (context.json) {
-    context.printJson({ days, ...result, forgotten });
+    context.printJson({ days, ...result });
     return 0;
   }
   if (result.sessions === 0) {
@@ -101,6 +101,6 @@ export async function scanCommand(args: string[], io: CliIo): Promise<number> {
   const everywhere = allProjects ? " --all-projects" : "";
   printWaiting(context, result, { withProject: allProjects, all: values.all ?? false, allCommand: `${context.cli} scan${everywhere} --all` });
   if (result.waiting.some(({ kind }) => kind === "check")) context.out(`Record the checks that still matter: ${context.cli} scan${everywhere} --pick`);
-  if (!privateProjects(io.env)) context.out(`\nTo keep this list up to date for every project: ${context.cli} init --private`);
+  if (!privateProjects(io.env)) context.out(`\nTo keep this list up to date for every project: ${context.cli} --yes`);
   return 0;
 }

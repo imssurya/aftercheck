@@ -2,6 +2,7 @@
 import { createInterface } from "node:readline/promises";
 import { text } from "node:stream/consumers";
 import { main } from "./cli/main.js";
+import { runProgram } from "./cli/run-program.js";
 
 function now(): Date {
   // AFTERCHECK_NOW pins the clock (ISO datetime) for demos and tests.
@@ -24,6 +25,7 @@ process.exitCode = await main(process.argv.slice(2), {
   stderr: (chunk) => process.stderr.write(chunk),
   readStdin: () => text(process.stdin),
   ask: process.stdin.isTTY ? ask : undefined,
+  run: runProgram,
   cwd: process.cwd(),
   env: process.env,
   now: now(),

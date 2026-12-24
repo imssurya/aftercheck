@@ -14,7 +14,9 @@ import { nextCommand } from "./commands/next.js";
 import { resultsCommand } from "./commands/results.js";
 import { recordCommand } from "./commands/record.js";
 import { reportCommand, runCommand } from "./commands/run.js";
+import { removeCommand } from "./commands/remove.js";
 import { scanCommand } from "./commands/scan.js";
+import { startCommand } from "./commands/start.js";
 import { doneCommand, dropCommand, snoozeCommand } from "./commands/update.js";
 import { sourcesCommand, validateCommand } from "./commands/validate.js";
 import { packageVersion, UsageError } from "./context.js";
@@ -22,11 +24,22 @@ import type { CliIo } from "./context.js";
 
 type Command = (args: string[], io: CliIo) => Promise<number>;
 
-export const HELP = `aftercheck: follow-ups on shipped changes, kept in the repo (.aftercheck/*.yml) or privately (~/.aftercheck)
+const HELP = `aftercheck: see everything your agents left for you, across every project
 
-Usage: aftercheck <command> [options]
+  npx aftercheck                    your list; the first time, it offers to keep it up to date
+  npx aftercheck board              the same list in your browser, with buttons
+  npx aftercheck done <id>          take something off the list, or close a check
+  npx aftercheck snooze <id> 3d     bring it back later
+  npx aftercheck add "Error rate is normal" --due 3d --expect "Under 1%"    a check of your own
+  npx aftercheck init               set up a repo, for everyone who works in it
+  npx aftercheck remove             take aftercheck out again
 
-  scan [--all-projects] [--pick]             checks your agent put off and never recorded; --pick records them
+Every command: npx aftercheck help --all`;
+
+const HELP_ALL = `Usage: aftercheck <command> [options]
+
+  (no command) [--all] [--yes]               your list, across every project; --yes sets it up without asking
+  scan [--all-projects] [--pick]             what past chats left behind; --pick records the checks that still matter
   add <title> --due <when> --expect <text>   record a follow-up (see add --help)
   list [--all]                               open follow-ups, soonest first
   due [--within <days>]                      what is due today or overdue
@@ -42,7 +55,8 @@ Usage: aftercheck <command> [options]
   snooze <id> <when>                         move the due date (3d, 1w, 2026-12-20)
   validate                                   check every file against the schema
   sources                                    check sources and notifiers, with examples
-  init [--private]                           set up this repo for its agents, or private follow-ups for every folder
+  init [--private]                           set up this repo for its agents, or a private list for every folder
+  remove [--with-list]                       take aftercheck out of this computer's agents
   move --private | --repo                    move this project's follow-ups out of the repo, or into it
   hook session-start | stop                  agent hooks: due follow-ups at start; the follow-up guard at stop
   mcp                                        start the MCP server (stdio)
@@ -83,6 +97,7 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   sources: sourcesCommand,
   scan: scanCommand,
   init: initCommand,
+  remove: removeCommand,
   move: moveCommand,
   hook: hookCommand,
   mcp: mcpCommand,
@@ -90,21 +105,23 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
 
 export async function main(argv: readonly string[], io: CliIo): Promise<number> {
   const [name, ...args] = argv;
-  if (!name || name === "help" || name === "--help" || name === "-h") {
-    io.stdout(`${HELP}\n`);
+  if (name === "help" || name === "--help" || name === "-h") {
+    io.stdout(`${args.includes("--all") ? HELP_ALL : HELP}\n`);
     return 0;
   }
   if (name === "--version" || name === "-v" || name === "version") {
     io.stdout(`${packageVersion()}\n`);
     return 0;
   }
-  const command = COMMANDS[name];
+  // No command, or only options such as --all: the list.
+  const isStart = name === undefined || name.startsWith("-");
+  const command = isStart ? startCommand : COMMANDS[name];
   if (!command) {
     io.stderr(`Unknown command "${name}".\n\n${HELP}\n`);
     return 2;
   }
   try {
-    return await command(args, io);
+    return await command(isStart ? [...argv] : args, io);
   } catch (error) {
     if (error instanceof UsageError) {
       io.stderr(`${error.message}\n`);

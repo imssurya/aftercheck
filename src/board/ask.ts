@@ -84,21 +84,37 @@ function commandsOf({ id, name, flags }: KnownAgent, program: string): AskAgent 
   return { id, name, command: [program, flags.ask].filter(Boolean).join(" "), resume: `${program} ${flags.resume}` };
 }
 
+interface FoundProgram {
+  file: string;
+  /** A terminal finds it by its name. */
+  isOnPath: boolean;
+}
+
+function findProgram({ program, elsewhere }: KnownAgent, env: Env, canRun: CanRun, platform: Platform): FoundProgram | undefined {
+  const isWindows = platform === "win32";
+  const { join } = isWindows ? path.win32 : path.posix;
+  const folders = [...(env.PATH ?? "").split(isWindows ? ";" : ":").filter(Boolean), ...(isWindows ? [] : USUAL_FOLDERS)];
+  const names = isWindows ? [`${program}.exe`, `${program}.cmd`] : [program];
+  const onPath = folders.flatMap((folder) => names.map((name) => join(folder, name))).find(canRun);
+  if (onPath !== undefined) return { file: onPath, isOnPath: true };
+  const home = homeOf(env);
+  const places = elsewhere.filter((file) => home || !file.startsWith("~")).map((file) => file.replace(/^~/, home ?? "") + (isWindows ? ".exe" : ""));
+  const file = places.find(canRun);
+  return file === undefined ? undefined : { file, isOnPath: false };
+}
+
 /** The commands for an agent that's installed, with the whole path when a terminal wouldn't find it by its name. */
 function installed(known: KnownAgent, env: Env, canRun: CanRun, platform: Platform): AskAgent | undefined {
-  const { id, program, elsewhere } = known;
-  if (platform === "win32") {
-    const files = (env.PATH ?? "").split(";").filter(Boolean).flatMap((folder) => [".exe", ".cmd"].map((end) => path.win32.join(folder, program + end)));
-    return files.some(canRun) ? commandsOf(known, program) : undefined;
-  }
-  const folders = [...(env.PATH ?? "").split(":").filter(Boolean), ...USUAL_FOLDERS];
-  if (folders.some((folder) => canRun(path.posix.join(folder, program)))) return commandsOf(known, program);
-  const home = homeOf(env);
-  const places = elsewhere.filter((file) => home || !file.startsWith("~")).map((file) => file.replace(/^~/, home ?? ""));
-  const file = places.find(canRun);
-  if (file === undefined) return undefined;
+  const found = findProgram(known, env, canRun, platform);
+  if (!found) return undefined;
   // Claude Code sets up the shell itself, so its name is enough.
-  return commandsOf(known, id === "claude" ? program : shellQuote(file, platform));
+  if (found.isOnPath || known.id === "claude") return commandsOf(known, known.program);
+  return commandsOf(known, `${platform === "win32" ? "& " : ""}${shellQuote(found.file, platform)}`);
+}
+
+/** Claude Code's program, to run its own commands with. */
+export function claudeProgram(env: Env): string | undefined {
+  return findProgram(CLAUDE, env, isExecutable, process.platform)?.file;
 }
 
 /** The agent to ask: the one that was picked, else the first one installed, else Claude. */

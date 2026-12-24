@@ -164,6 +164,9 @@ describe("scan --pick", () => {
       { title: "Prices are current", due: "2027-01-04", expect: "Same as the official page" },
     ]);
     expect((await cli("web", ["scan", "--pick", "--all-projects"], { ask })).stdout).toBe("Nothing left to go through.\n");
+    // The older one is folded, so it only comes up with --all. After a no, it's off the list too.
+    expect((await cli("web", ["scan", "--pick", "--all-projects", "--all"], { ask: person(["n"]).ask })).stdout).toContain("Recorded 0.");
+    expect(JSON.parse((await cli("web", ["scan", "--all-projects", "--json"])).stdout)).toMatchObject({ forgotten: [], waiting: [], earlier: [] });
     expect(await readFile(path.join(base, "home/.aftercheck/picked.json"), "utf8")).not.toContain("prices");
   });
 

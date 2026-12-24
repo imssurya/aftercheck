@@ -1,6 +1,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { COMMANDS } from "../../src/cli/main.js";
 import { runCli } from "../helpers/cli.js";
 import { fixtureFetch } from "../helpers/fixture-fetch.js";
 import { tempFolder, tempRepo } from "../helpers/temp.js";
@@ -30,9 +31,13 @@ async function startHook(format: string, repo: string): Promise<Record<string, u
 describe("cli", () => {
   it("prints help and the version", async () => {
     const repo = await tempRepo();
-    const help = await runCli([], { cwd: repo });
+    const help = await runCli(["help"], { cwd: repo });
     expect(help.code).toBe(0);
-    expect(help.stdout).toContain("Usage: aftercheck <command>");
+    expect(help.stdout.match(/^ {2}npx aftercheck/gm)).toHaveLength(7);
+    const all = await runCli(["help", "--all"], { cwd: repo });
+    expect(all.stdout).toContain("Usage: aftercheck <command>");
+    // Every command is in the long help, by one of its names.
+    for (const name of Object.keys(COMMANDS).filter((command) => !["ls", "close"].includes(command))) expect(all.stdout).toMatch(new RegExp(`^ {2}${name}\\b`, "m"));
     const version = await runCli(["--version"], { cwd: repo });
     expect(version.stdout).toMatch(/^\d+\.\d+\.\d+\n$/);
     const unknown = await runCli(["frobnicate"], { cwd: repo });
@@ -228,7 +233,7 @@ describe("cli", () => {
 
     const real = await runCli(["init", "--private", "--agents", "codex,gemini"], { cwd, env });
     expect(real.stdout).toContain("In every folder: Codex, Gemini CLI");
-    expect(real.stdout).not.toContain("/plugin install");
+    expect(real.stdout).not.toContain("--yes");
     expect((await readdir(home)).toSorted()).toEqual([".aftercheck", ".codex", ".gemini"]);
     expect(await readdir(cwd)).toEqual([]);
 
@@ -237,10 +242,20 @@ describe("cli", () => {
     expect(bad.stderr).toContain("init --agents cursor");
   });
 
+  it("init in a repo without agent files sets up the agents on this computer", async () => {
+    const home = await tempFolder({ ".claude/x": "x", ".gemini/settings.json": "{}" });
+    const cwd = await tempRepo();
+    const found = await runCli(["init"], { cwd, env: { HOME: home } });
+    expect(found.stdout).toContain("aftercheck init: Claude Code (found on this computer)");
+    // A repo's own files say more than what one person has.
+    const named = await runCli(["init", "--dry-run"], { cwd: await tempRepo({ ".cursor/x": "x" }), env: { HOME: home } });
+    expect(named.stdout).toContain("aftercheck init: Cursor (Grok Build) (detected)");
+  });
+
   it("init --private alone leaves every agent's settings alone", async () => {
     const home = await tempFolder({ ".codex/config.toml": "", ".gemini/settings.json": "{}" });
     const result = await runCli(["init", "--private"], { cwd: home, env: { HOME: home } });
-    expect(result.stdout).toContain("/plugin install aftercheck@aftercheck");
+    expect(result.stdout).toContain("To have Codex record them and bring them back in every project: npx aftercheck --yes");
     expect(await readdir(path.join(home, ".codex"))).toEqual(["config.toml"]);
     expect(await readFile(path.join(home, ".gemini/settings.json"), "utf8")).toBe("{}");
   });

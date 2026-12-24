@@ -1,4 +1,5 @@
 import { main } from "../../src/cli/main.js";
+import type { RunProgram } from "../../src/setup/connect.js";
 
 export interface CliRun {
   code: number;
@@ -13,6 +14,8 @@ export interface CliOptions {
   fetch?: typeof fetch;
   stdin?: string;
   ask?: (question: string) => Promise<string>;
+  run?: RunProgram;
+  isTTY?: boolean;
 }
 
 /** Runs the CLI in-process with fake IO. */
@@ -28,11 +31,12 @@ export async function runCli(args: readonly string[], options: CliOptions): Prom
     },
     readStdin: () => Promise.resolve(options.stdin ?? ""),
     ask: options.ask,
+    run: options.run ?? ((program) => ({ ok: false, stdout: "", stderr: `${program}: not in tests` })),
     cwd: options.cwd,
     env: options.env ?? {},
     now: options.now ?? new Date("2026-12-06T09:00:00Z"),
     fetch: options.fetch ?? globalThis.fetch,
-    isTTY: false,
+    isTTY: options.isTTY ?? false,
     argv1: "/usr/local/lib/node_modules/aftercheck/dist/cli.js",
   });
   return { code, stdout, stderr };

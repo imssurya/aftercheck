@@ -23,6 +23,14 @@
   due when a session starts, and the follow-up guard at the end of a turn. `aftercheck init` adds them to a repo.
   `aftercheck init --private --agents codex,gemini,antigravity` adds them, and the MCP server, to your own settings, so
   they work in every folder. `aftercheck hook` takes `--format codex`, `gemini` or `antigravity`.
+- **One command to start: `npx aftercheck`.** It reads your last 14 days of chats, shows what they left for you across every
+  project, and offers to keep that list up to date: your own list in `~/.aftercheck`, the plugin in Claude Code, and hooks and
+  tools in Codex and Antigravity. It shows every change first if you want, and never asks anything without a terminal
+  (`--yes` sets it up without asking). After that, `npx aftercheck` is your list.
+- **One command to leave: `npx aftercheck remove`.** It takes all of that out again and gives your settings files back as they were.
+  Your list stays unless you say `--with-list`.
+- **`help` shows the 7 everyday commands**, `help --all` every command. `init` in a repo without agent files sets up the agents
+  on your computer.
 - **`scan` is one list of what your past chats left behind**: things agents left for you, checks they put off, and work that was
   never pushed or committed. It leaves out checks that are recorded, open or closed, and folds what's probably settled because
   you've had a newer chat in that project since. It looks back 14 days, and reads two weeks of chats in about 2 seconds instead of 8.

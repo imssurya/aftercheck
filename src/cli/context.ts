@@ -5,6 +5,7 @@ import { rememberRepo } from "../core/projects.js";
 import { loadFollowups, resolveStore } from "../core/store.js";
 import type { LoadResult, Store } from "../core/store.js";
 import { homeOf } from "../guard/stop-guard.js";
+import type { RunProgram } from "../setup/connect.js";
 
 /** Everything a command touches from the outside world, so tests can fake it. */
 export interface CliIo {
@@ -13,6 +14,8 @@ export interface CliIo {
   readStdin(): Promise<string>;
   /** Asks the person a question. Only in a terminal. */
   ask?(question: string): Promise<string>;
+  /** Runs another program, such as `claude plugin install`, and waits for it. */
+  run: RunProgram;
   cwd: string;
   env: Readonly<Record<string, string | undefined>>;
   now: Date;

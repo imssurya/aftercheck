@@ -47,8 +47,10 @@ function parseObject(existing: string | undefined, file: string): JsonObject {
   return parsed;
 }
 
-function serialize(value: JsonObject): string {
-  return `${JSON.stringify(value, null, 2)}\n`;
+/** Indented like the file was, so taking our part out later gives the same file back. */
+function serialize(value: JsonObject, existing?: string): string {
+  const indent = /^[ \t]+(?=")/m.exec(existing ?? "")?.[0] ?? 2;
+  return `${JSON.stringify(value, null, indent)}${existing && !existing.endsWith("\n") ? "" : "\n"}`;
 }
 
 export interface HookSpec {
@@ -83,7 +85,7 @@ export function mergeHooks(existing: string | undefined, hooks: readonly HookSpe
     changed = true;
   }
   if (!changed) return { text: existing ?? "", changed: false };
-  return { text: serialize({ ...settings, hooks: allHooks }), changed: true };
+  return { text: serialize({ ...settings, hooks: allHooks }, existing), changed: true };
 }
 
 /** Adds command hooks under one name, as Antigravity wants them, unless that name is there. */
@@ -91,7 +93,7 @@ export function mergeNamedHooks(existing: string | undefined, name: string, hook
   const all = parseObject(existing, file);
   if (name in all) return { text: existing ?? "", changed: false };
   const events = Object.fromEntries(hooks.map(({ event, command, timeout }) => [event, [{ type: "command", command, timeout }]]));
-  return { text: serialize({ ...all, [name]: events }), changed: true };
+  return { text: serialize({ ...all, [name]: events }, existing), changed: true };
 }
 
 /** Adds an MCP server entry to a JSON config, leaving an existing entry of the same name alone. */
@@ -104,7 +106,7 @@ export function mergeJsonServer(
   const servers: JsonObject = isObject(current) ? { ...current } : {};
   if (options.name in servers) return { text: existing ?? "", changed: false };
   servers[options.name] = options.server;
-  return { text: serialize({ ...config, [options.key]: servers }), changed: true };
+  return { text: serialize({ ...config, [options.key]: servers }, existing), changed: true };
 }
 
 function tomlString(value: string): string {
@@ -121,4 +123,59 @@ export function mergeTomlServer(
   const block = [header, `command = ${tomlString(options.command)}`, `args = [${options.args.map(tomlString).join(", ")}]`].join("\n");
   const text = existing?.trim() ? `${existing.trimEnd()}\n\n${block}\n` : `${block}\n`;
   return { text, changed: true };
+}
+
+/** An object without one of its keys. */
+function without(object: JsonObject, key: string): JsonObject {
+  return Object.fromEntries(Object.entries(object).filter(([name]) => name !== key));
+}
+
+/** The file's new content, or nothing when all it had was ours. */
+function whatIsLeft(settings: JsonObject, existing: string): string | undefined {
+  return Object.keys(settings).length === 0 ? undefined : serialize(settings, existing);
+}
+
+/** Takes the hooks with this marker out again, from a file in Claude Code's shape. */
+export function removeHooks(existing: string, marker: string, file: string): string | undefined {
+  if (!existing.includes(marker)) return existing;
+  const settings = parseObject(existing, file);
+  const isOurs = (value: unknown): boolean => JSON.stringify(value).includes(marker);
+  const events = Object.entries(isObject(settings.hooks) ? settings.hooks : {}).flatMap(([event, groups]): [string, unknown][] => {
+    if (!Array.isArray(groups) || !isOurs(groups)) return [[event, groups]];
+    const left = groups.flatMap((group: unknown): unknown[] => {
+      if (!isObject(group) || !Array.isArray(group.hooks) || !isOurs(group)) return [group];
+      const hooks = group.hooks.filter((hook) => !isOurs(hook));
+      return hooks.length > 0 ? [{ ...group, hooks }] : [];
+    });
+    return left.length > 0 ? [[event, left]] : [];
+  });
+  return whatIsLeft(events.length > 0 ? { ...settings, hooks: Object.fromEntries(events) } : without(settings, "hooks"), existing);
+}
+
+/** Takes the hooks under this name out again, from a file in Antigravity's shape. */
+export function removeNamedHooks(existing: string, name: string, file: string): string | undefined {
+  if (!existing.includes(`"${name}"`)) return existing;
+  const all = parseObject(existing, file);
+  return name in all ? whatIsLeft(without(all, name), existing) : existing;
+}
+
+export function removeJsonServer(existing: string, options: { file: string; key: string; name: string }): string | undefined {
+  if (!existing.includes(`"${options.name}"`)) return existing;
+  const config = parseObject(existing, options.file);
+  const servers = config[options.key];
+  if (!isObject(servers) || !(options.name in servers)) return existing;
+  const left = without(servers, options.name);
+  return whatIsLeft(Object.keys(left).length > 0 ? { ...config, [options.key]: left } : without(config, options.key), existing);
+}
+
+/** Takes `[mcp_servers.<name>]` out again, with any tables under it. */
+export function removeTomlServer(existing: string, name: string): string | undefined {
+  const lines = existing.split("\n");
+  const start = lines.findIndex((line) => line.trim() === `[mcp_servers.${name}]`);
+  if (start === -1) return existing;
+  const length = lines.slice(start + 1).findIndex((line) => /^\s*\[/.test(line) && !line.trim().startsWith(`[mcp_servers.${name}.`));
+  const before = lines.slice(0, start).join("\n").trimEnd();
+  const after = length === -1 ? "" : lines.slice(start + 1 + length).join("\n");
+  const text = [before, after].filter((part) => part.trim()).join("\n\n");
+  return text ? `${text.trimEnd()}\n` : undefined;
 }

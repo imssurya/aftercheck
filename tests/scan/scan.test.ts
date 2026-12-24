@@ -74,7 +74,7 @@ describe("aftercheck scan", () => {
     expect(result.stdout.indexOf("sign-up rate")).toBeLessThan(result.stdout.indexOf("Check the invoices"));
     expect(result.stdout).not.toContain("review the copy");
     expect(result.stdout).toContain("npx aftercheck scan --pick");
-    expect(result.stdout).toContain("npx aftercheck init --private");
+    expect(result.stdout).toContain("npx aftercheck --yes");
   });
 
   it("folds a check once its day has passed, or it had none, and the user went on", async () => {

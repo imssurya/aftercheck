@@ -3,15 +3,16 @@ import path from "node:path";
 import { createPrivateStore } from "../../core/projects.js";
 import { collectFromSessions } from "../../core/your-turn.js";
 import { placeOf, privateHome, privateProjects } from "../../guard/stop-guard.js";
-import { AGENTS, getAgent } from "../../setup/agents.js";
+import { AGENTS, detectAgents, getAgent } from "../../setup/agents.js";
 import type { AgentId } from "../../setup/agents.js";
+import { agentsHere, isConnected, releaseOf } from "../../setup/connect.js";
 import { applySetup, planSetup, planUserSetup } from "../../setup/setup.js";
 import type { CommonOptions, PlannedChange, SetupPlan } from "../../setup/setup.js";
 import { parseCommandArgs } from "../args.js";
-import { createContext, relativePath, UsageError } from "../context.js";
+import { createContext, packageVersion, relativePath, UsageError } from "../context.js";
 import type { CliIo, CommandContext } from "../context.js";
 
-const DEFAULT_CLI = "npx --yes aftercheck@0";
+const DEFAULT_CLI = releaseOf(packageVersion()).cli;
 
 const FOLDER_README = `# Follow-ups
 
@@ -27,7 +28,7 @@ Each file here is a follow-up on a shipped change: what should happen, when to c
 const USAGE = `aftercheck init [--dry-run] [--agents claude,cursor,…] [options]
 aftercheck init --private [--agents codex,gemini,antigravity]
 
-  Sets up aftercheck in this repo for the AI agents it uses (detected from their files):
+  Sets up aftercheck in this repo for the AI agents it uses (detected from their files, else the ones on this computer):
   agent instructions, the MCP server, hooks (due follow-ups at session start, the follow-up
   guard at the end of a turn; for Claude Code, Codex, Gemini CLI and Antigravity) and the daily
   GitHub workflow. Safe to re-run.
@@ -52,8 +53,8 @@ export async function packageFile(relative: string): Promise<string> {
 }
 
 /** The plugin's guard script, with a header that says how to update it. */
-function guardScript(bundled: string): string {
-  const body = bundled.replace(/^\/\/ Generated from .*\n/, "");
+export async function guardScript(): Promise<string> {
+  const body = (await packageFile("claude-plugin/scripts/stop-guard.mjs")).replace(/^\/\/ Generated from .*\n/, "");
   return `// The aftercheck follow-up guard (runs at the end of an agent's turn), written by \`aftercheck init\`.\n// Re-run \`npx aftercheck@latest init\` to update it. Turn it off with AFTERCHECK_GUARD=off.\n${body}`;
 }
 
@@ -71,9 +72,9 @@ function parseAgents(list: string | undefined): AgentId[] | undefined {
   return agents;
 }
 
-const ACTION_STYLE = { create: "green", update: "cyan", unchanged: "dim", skip: "dim" } as const;
+const ACTION_STYLE = { create: "green", update: "cyan", unchanged: "dim", skip: "dim", delete: "red" } as const;
 
-function printChanges(context: CommandContext, changes: readonly PlannedChange[]): void {
+export function printChanges(context: CommandContext, changes: readonly PlannedChange[]): void {
   const width = Math.max(34, ...changes.map((item) => item.file.length));
   for (const item of changes) {
     const action = context.style(item.action.padEnd(9), ACTION_STYLE[item.action]);
@@ -89,6 +90,13 @@ A repo with its own \`.aftercheck/\` keeps its follow-ups there instead.
 - What's due here: \`npx aftercheck due\`
 - Move a project's follow-ups in or out: \`npx aftercheck move --private\` or \`--repo\`
 `;
+
+/** Turns the private store on, and fills it with what the last chats left for the user. */
+export async function turnOnPrivate(env: CliIo["env"], now: Date): Promise<{ home: string; created: boolean; waiting: number }> {
+  const store = await createPrivateStore(env);
+  await writeFile(path.join(store.home, "README.md"), PRIVATE_README, { flag: "wx" }).catch(() => undefined); // Keep an edited one.
+  return { ...store, waiting: await collectFromSessions(env, now) };
+}
 
 function planJson(plan: SetupPlan): Record<string, unknown> {
   return {
@@ -110,10 +118,8 @@ async function initPrivate(context: CommandContext, agents: readonly AgentId[], 
   let home = privateHome(env) ?? "";
   let waiting = 0;
   if (!dryRun) {
-    ({ home, created } = await createPrivateStore(env));
-    await writeFile(path.join(home, "README.md"), PRIVATE_README, { flag: "wx" }).catch(() => undefined); // Keep an edited one.
+    ({ home, created, waiting } = await turnOnPrivate(env, context.io.now));
     await applySetup(home, plan);
-    waiting = await collectFromSessions(env, context.io.now);
   }
   if (context.json) {
     context.printJson({ home, created, yourTurn: waiting, ...(others.length > 0 ? { dryRun, ...planJson(plan) } : {}) });
@@ -134,8 +140,8 @@ async function initPrivate(context: CommandContext, agents: readonly AgentId[], 
   if (context.store.exists && !context.store.isPrivate) {
     context.out(`This project keeps its own in ${relativePath(context, context.store.dir)}. To make them private: ${context.cli} move --private`);
   }
-  context.out("\nTo have Claude Code record them and bring them back in every project, install the plugin once:");
-  context.out("  /plugin marketplace add imssurya/aftercheck\n  /plugin install aftercheck@aftercheck");
+  const unconnected = agentsHere(env).filter((agent) => !isConnected(agent, env));
+  if (unconnected.length > 0) context.out(`\nTo have ${unconnected.map((agent) => agent.name).join(" and ")} record them and bring them back in every project: ${context.cli} --yes`);
   return 0;
 }
 
@@ -166,13 +172,15 @@ export async function initCommand(args: string[], io: CliIo): Promise<number> {
     hooks: !values["no-hooks"],
     mcp: !values["no-mcp"],
     cli: values.cli ?? DEFAULT_CLI,
-    guardScript: guardScript(await packageFile("claude-plugin/scripts/stop-guard.mjs")),
+    guardScript: await guardScript(),
   };
   if (values.private) return initPrivate(context, agents ?? [], common, dryRun);
   const root = context.store.isPrivate ? placeOf(io.cwd).root : context.store.root;
+  // A new repo has no agent files yet, so it gets the agents this person uses.
+  const fromHere = agents === undefined && detectAgents(root).length === 0 ? agentsHere(io.env).map(({ id }) => id) : [];
   const plan = await planSetup(root, {
     ...common,
-    agents,
+    agents: fromHere.length > 0 ? fromHere : agents,
     workflow: values.workflow ? "always" : values["no-workflow"] ? "never" : "auto",
     local: values.local ?? false,
     sessionStartCommand: values["hook-command"],
@@ -188,7 +196,7 @@ export async function initCommand(args: string[], io: CliIo): Promise<number> {
     return 0;
   }
   const names = plan.agents.map((agent) => agent.name).join(", ") || "no agent settings found";
-  const how = plan.detected ? "detected" : "chosen";
+  const how = plan.detected ? "detected" : agents === undefined ? "found on this computer" : "chosen";
   context.out(`${context.style("aftercheck init", "bold")}: ${names}${plan.agents.length > 0 ? ` (${how})` : ""}${dryRun ? context.style("  [dry run: nothing written]", "yellow") : ""}`);
   printChanges(context, plan.changes);
   if (plan.notes.length > 0) {

@@ -12,13 +12,13 @@ import type { Store } from "../../core/store.js";
 import { shortTitle } from "../../core/your-turn.js";
 import { privateHome, privateProjects } from "../../guard/stop-guard.js";
 import type { Env } from "../../guard/stop-guard.js";
-import type { DeferredCheck } from "../../scan/scan.js";
+import type { DeferredCheck, LeftItem, ScanResult } from "../../scan/scan.js";
 import { relativePath, UsageError } from "../context.js";
 import type { CommandContext } from "../context.js";
 
 /** A fingerprint, so the sentences themselves aren't written down again. */
-function fingerprint(item: DeferredCheck): string {
-  return createHash("sha256").update(`${item.project}\n${item.sentence}`).digest("hex").slice(0, 16);
+function fingerprint(project: string, sentence: string): string {
+  return createHash("sha256").update(`${project}\n${sentence}`).digest("hex").slice(0, 16);
 }
 
 function answersFile(env: Env): string | undefined {
@@ -38,9 +38,15 @@ async function readAnswers(env: Env): Promise<Set<string>> {
 }
 
 /** Leaves out the checks already answered with --pick. */
-export async function withoutAnswered(found: readonly DeferredCheck[], env: Env): Promise<DeferredCheck[]> {
+export async function withoutAnswered(result: ScanResult, env: Env): Promise<ScanResult> {
   const answered = await readAnswers(env);
-  return found.filter((item) => !answered.has(fingerprint(item)));
+  const isOpen = ({ kind, project, text }: LeftItem): boolean => kind !== "check" || !answered.has(fingerprint(project, text));
+  return {
+    ...result,
+    forgotten: result.forgotten.filter(({ project, sentence }) => !answered.has(fingerprint(project, sentence))),
+    waiting: result.waiting.filter(isOpen),
+    earlier: result.earlier.filter(isOpen),
+  };
 }
 
 /** The project the check came from. A folder that's gone (an old worktree) falls back to the current one. */
@@ -91,7 +97,7 @@ export async function pick(context: CommandContext, found: readonly DeferredChec
       context.out(`  ${context.style("Recorded", "green")} ${relativePath(context, created.path)} (due ${created.data.due})`);
       recorded += 1;
     }
-    answered.add(fingerprint(item));
+    answered.add(fingerprint(item.project, item.sentence));
     if (file) await writeFile(file, `${JSON.stringify([...answered], null, 2)}\n`);
     context.out("");
   }
