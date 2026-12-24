@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { localDate } from "../core/dates.js";
+import { rememberRepo } from "../core/projects.js";
 import { loadFollowups, resolveStore } from "../core/store.js";
 import type { LoadResult, Store } from "../core/store.js";
 
@@ -25,6 +26,8 @@ export interface CommandContext {
   store: Store;
   today: string;
   json: boolean;
+  /** Where to put a new follow-up: usually `store`, but a worktree gets its own folder. */
+  storeForNew(): Promise<Store>;
   /** How to tell people (and agents) to run us, e.g. "npx aftercheck". */
   cli: string;
   load(): Promise<LoadResult>;
@@ -69,13 +72,16 @@ export async function createContext(
   options: { dir?: string; json?: boolean; cwd?: string },
 ): Promise<CommandContext> {
   const dir = options.dir ?? io.env.AFTERCHECK_DIR;
-  const store = await resolveStore({ cwd: options.cwd ?? io.cwd, dir });
+  const where = { cwd: options.cwd ?? io.cwd, dir, env: io.env };
+  const store = await resolveStore(where);
+  await rememberRepo(store, io.env).catch(() => undefined); // Only for `next`; a read-only home must not stop the command.
   const useColor = io.isTTY && !io.env.NO_COLOR && !options.json;
   return {
     io,
     store,
     today: localDate(io.now),
     json: options.json ?? false,
+    storeForNew: () => resolveStore({ ...where, forNew: true }),
     cli: cliCommand(io),
     load: () => loadFollowups(store),
     out: (text) => io.stdout(`${text}\n`),
@@ -86,6 +92,14 @@ export async function createContext(
   };
 }
 
+/** A path as people type it: relative to here, or from ~ when it's elsewhere. */
 export function relativePath(context: CommandContext, file: string): string {
-  return path.relative(context.io.cwd, file) || file;
+  const relative = path.relative(context.io.cwd, file) || file;
+  const home = context.io.env.HOME;
+  return relative.startsWith("..") && home && file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : relative;
+}
+
+/** What to do with a changed file: commit it, unless it's in the private store. */
+export function savedHint(context: CommandContext, store: Store, file: string, why: string): string {
+  return store.isPrivate ? `Kept privately in ${relativePath(context, path.dirname(file))}, only on this machine.` : `Commit ${relativePath(context, file)}${why}.`;
 }

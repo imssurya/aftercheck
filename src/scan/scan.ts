@@ -8,7 +8,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { MS } from "../core/dates.js";
 import { redact } from "../core/redact.js";
-import { blocksOf, dayDeferredTo, findDeferredCheck, isPrompt, isRecord, isStrongDeferral, recordsFollowup } from "../guard/stop-guard.js";
+import { blocksOf, dayDeferredTo, findDeferredCheck, isPrompt, isRecord, isStrongDeferral, recordsFollowup, schedulesItself } from "../guard/stop-guard.js";
 
 export interface DeferredCheck {
   /** ISO time of the prompt that started the turn. */
@@ -46,6 +46,8 @@ interface Turn {
   cwd: string;
   text: string;
   recorded: boolean;
+  /** The agent scheduled its own return (a wake-up or a cron job). */
+  scheduled: boolean;
   shipped: boolean;
 }
 
@@ -72,6 +74,7 @@ function addEntry(turns: Turn[], entry: Record<string, unknown>): void {
       cwd: typeof entry.cwd === "string" ? entry.cwd : "",
       text: "",
       recorded: false,
+      scheduled: false,
       shipped: false,
     });
     return;
@@ -81,6 +84,7 @@ function addEntry(turns: Turn[], entry: Record<string, unknown>): void {
   for (const block of blocksOf(entry)) {
     if (block.type === "text" && typeof block.text === "string") turn.text = block.text;
     if (recordsFollowup(block)) turn.recorded = true;
+    if (schedulesItself(block)) turn.scheduled = true;
     const command = block.type === "tool_use" && isRecord(block.input) ? block.input.command : undefined;
     if (typeof command === "string" && SHIPS.test(command)) turn.shipped = true;
   }
@@ -174,7 +178,7 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
     result.recorded += recent.filter((turn) => turn.recorded).length;
     const lastRecorded = turns.findLastIndex((turn) => turn.recorded);
     for (const turn of recent) {
-      if (turns.indexOf(turn) <= lastRecorded) continue;
+      if (turn.scheduled || turns.indexOf(turn) <= lastRecorded) continue;
       const sentence = findDeferredCheck(turn.text, new Date(turn.at));
       if (sentence === undefined) continue;
       const due = dayDeferredTo(sentence, new Date(turn.at));

@@ -1,11 +1,13 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { createPrivateStore } from "../../core/projects.js";
+import { placeOf } from "../../guard/stop-guard.js";
 import { AGENTS, getAgent } from "../../setup/agents.js";
 import type { AgentId } from "../../setup/agents.js";
 import { applySetup, planSetup } from "../../setup/setup.js";
 import type { PlannedChange } from "../../setup/setup.js";
 import { parseCommandArgs } from "../args.js";
-import { createContext, UsageError } from "../context.js";
+import { createContext, relativePath, UsageError } from "../context.js";
 import type { CliIo, CommandContext } from "../context.js";
 
 const DEFAULT_CLI = "npx --yes aftercheck@0";
@@ -22,11 +24,14 @@ Each file here is a follow-up on a shipped change: what should happen, when to c
 `;
 
 const USAGE = `aftercheck init [--dry-run] [--agents claude,cursor,…] [options]
+aftercheck init --private
 
   Sets up aftercheck in this repo for the AI agents it uses (detected from their files):
   agent instructions, the MCP server, Claude Code's hooks (due follow-ups at session start,
   the follow-up guard at stop) and the daily GitHub workflow. Safe to re-run.
 
+  --private          keep follow-ups in ~/.aftercheck instead: for every folder on this machine
+                     without its own .aftercheck/, git or not. Changes nothing in the repo.
   --dry-run          show what would change, write nothing
   --agents LIST      set up these agents instead: ${AGENTS.map((agent) => agent.id).join(", ")}
   --no-hooks         skip Claude Code hooks (e.g. when you use the aftercheck plugin)
@@ -69,8 +74,35 @@ function printChange(context: CommandContext, item: PlannedChange): void {
   context.out(`  ${action} ${item.file.padEnd(34)} ${context.style(item.what, "dim")}`);
 }
 
+const PRIVATE_README = `# Private follow-ups
+
+Written by [aftercheck](https://github.com/imssurya/aftercheck): one folder per project, only on this machine.
+A repo with its own \`.aftercheck/\` keeps its follow-ups there instead.
+
+- What's due here: \`npx aftercheck due\`
+- Move a project's follow-ups in or out: \`npx aftercheck move --private\` or \`--repo\`
+`;
+
+async function initPrivate(context: CommandContext): Promise<number> {
+  const { home, created } = await createPrivateStore(context.io.env);
+  await writeFile(path.join(home, "README.md"), PRIVATE_README, { flag: "wx" }).catch(() => undefined); // Keep an edited one.
+  if (context.json) {
+    context.printJson({ home, created });
+    return 0;
+  }
+  const where = relativePath(context, home);
+  context.out(created ? `${context.style("Created", "green")} ${where}. Follow-ups now work in every folder on this machine.` : `${where} is already set up.`);
+  if (context.store.exists && !context.store.isPrivate) {
+    context.out(`This project keeps its own in ${relativePath(context, context.store.dir)}. To make them private: ${context.cli} move --private`);
+  }
+  context.out("\nTo have Claude Code record them and bring them back in every project, install the plugin once:");
+  context.out("  /plugin marketplace add imssurya/aftercheck\n  /plugin install aftercheck@aftercheck");
+  return 0;
+}
+
 export async function initCommand(args: string[], io: CliIo): Promise<number> {
   const { values } = parseCommandArgs(args, {
+    private: { type: "boolean" },
     "dry-run": { type: "boolean" },
     agents: { type: "string" },
     "no-hooks": { type: "boolean" },
@@ -89,7 +121,8 @@ export async function initCommand(args: string[], io: CliIo): Promise<number> {
   }
   if (values.workflow && values["no-workflow"]) throw new UsageError("Use --workflow or --no-workflow, not both.");
   const context = await createContext(io, values);
-  const root = context.store.root;
+  if (values.private) return initPrivate(context);
+  const root = context.store.isPrivate ? placeOf(io.cwd).root : context.store.root;
   const plan = await planSetup(root, {
     agents: parseAgents(values.agents),
     hooks: !values["no-hooks"],

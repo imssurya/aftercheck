@@ -2,7 +2,8 @@ import { closeNotified, dueFollowups, notifyReports } from "../../core/actions.j
 import type { NotifyOutcome } from "../../core/actions.js";
 import { renderMarkdown, renderText, STATUS_ICON } from "../../core/report.js";
 import { runFollowup } from "../../core/runner.js";
-import { findFollowup } from "../../core/store.js";
+import { storeWith } from "../../core/projects.js";
+import { findFollowup, loadFollowups } from "../../core/store.js";
 import type { FollowupReport, LoadedFollowup } from "../../core/types.js";
 import { parseCommandArgs } from "../args.js";
 import { createContext } from "../context.js";
@@ -15,7 +16,11 @@ async function selectAndRun(
 ): Promise<{ followups: LoadedFollowup[]; selected: LoadedFollowup[]; reports: FollowupReport[] }> {
   const { followups, problems } = await context.load();
   reportProblems(context, problems);
-  const selected = ids.length > 0 ? ids.map((id) => findFollowup(followups, id)) : dueFollowups(followups, context.today);
+  const selected: LoadedFollowup[] = ids.length > 0 ? [] : dueFollowups(followups, context.today);
+  for (const id of ids) {
+    const store = await storeWith(context.store, id, context.io.env);
+    selected.push(findFollowup(store === context.store ? followups : (await loadFollowups(store)).followups, id));
+  }
   const reports: FollowupReport[] = [];
   for (const followup of selected) {
     reports.push(await runFollowup(followup, { fetch: context.io.fetch, env: context.io.env, now: context.io.now }));

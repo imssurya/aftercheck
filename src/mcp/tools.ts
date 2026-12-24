@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { addFollowup, closeFollowup, dueFollowups, getFollowup, InvalidFollowupError, recordResult } from "../core/actions.js";
 import { localDate, whenText } from "../core/dates.js";
+import { rememberRepo, storeWith } from "../core/projects.js";
 import { renderText } from "../core/report.js";
 import { runFollowup } from "../core/runner.js";
 import { changeSchema, formatIssues, withoutNulls } from "../core/schema.js";
@@ -88,16 +89,21 @@ async function safely(work: () => Promise<ToolResult>): Promise<ToolResult> {
   }
 }
 
+function saved(where: Store, file: string): string {
+  return where.isPrivate ? `Kept in ${file}, only on this machine: nothing to commit.` : `Commit ${file}.`;
+}
+
 export function createTools(environment: ToolEnvironment): McpTool[] {
-  const store = (): Promise<Store> =>
-    resolveStore({ cwd: environment.env.CLAUDE_PROJECT_DIR ?? environment.cwd, dir: environment.env.AFTERCHECK_DIR });
+  const store = (forNew = false): Promise<Store> =>
+    resolveStore({ cwd: environment.env.CLAUDE_PROJECT_DIR ?? environment.cwd, dir: environment.env.AFTERCHECK_DIR, env: environment.env, forNew });
+  const storeOf = async (id: string): Promise<Store> => storeWith(await store(), id, environment.env);
   const today = (): string => localDate(environment.now());
 
   return [
     {
       name: "add_followup",
       description:
-        "Record a follow-up on a change whose effect shows later (a metric that should move, crashes to watch, a check a person must do). Writes .aftercheck/<date>-<slug>.yml; commit it with the change. Use this instead of only telling the user to check later.",
+        "Record a follow-up on a change whose effect shows later (a metric that should move, crashes to watch, a check a person must do). Writes one YAML file, in the repo's .aftercheck/ (commit it with the change) or in the user's private store; the answer says which. Use this instead of only telling the user to check later.",
       inputSchema: inputSchema(addInputSchema),
       annotations: { title: "Add a follow-up", readOnlyHint: false, destructiveHint: false, idempotentHint: false },
       call: (args) =>
@@ -105,8 +111,11 @@ export function createTools(environment: ToolEnvironment): McpTool[] {
           const input = parseArgs(addInputSchema, args);
           // Write the checks as the agent gave them, without zod's defaults filled in.
           const checks = Array.isArray(args.checks) ? args.checks.map(withoutNulls) : undefined;
-          const created = await addFollowup(await store(), { ...input, checks }, today());
-          return { text: `Created ${created.path} (id ${created.id}, due ${created.data.due}). Commit it with the change.` };
+          const where = await store(true);
+          const created = await addFollowup(where, { ...input, checks }, today());
+          await rememberRepo({ ...where, exists: true }, environment.env).catch(() => undefined);
+          const next = where.isPrivate ? "It's private to this machine, so there is nothing to commit." : "Commit it with the change.";
+          return { text: `Created ${created.path} (id ${created.id}, due ${created.data.due}). ${next}` };
         }),
     },
     {
@@ -137,7 +146,7 @@ export function createTools(environment: ToolEnvironment): McpTool[] {
       call: (args) =>
         safely(async () => {
           const { id } = parseArgs(idInputSchema, args);
-          const followup = await getFollowup(await store(), id);
+          const followup = await getFollowup(await storeOf(id), id);
           const report = await runFollowup(followup, { fetch: environment.fetch, env: environment.env, now: environment.now() });
           return { text: renderText(report) };
         }),
@@ -151,26 +160,28 @@ export function createTools(environment: ToolEnvironment): McpTool[] {
       call: (args) =>
         safely(async () => {
           const { id, ...input } = parseArgs(recordInputSchema, args);
-          const { followup } = await recordResult(await store(), id, input, environment.now());
+          const where = await storeOf(id);
+          const { followup } = await recordResult(where, id, input, environment.now());
           const report = await runFollowup(followup, { fetch: environment.fetch, env: environment.env, now: environment.now() });
-          return { text: `${renderText(report)}\n\nRecorded in ${followup.path}. Commit it.` };
+          return { text: `${renderText(report)}\n\nRecorded. ${saved(where, followup.path)}` };
         }),
     },
     {
       name: "close_followup",
       description:
-        "Mark a follow-up done, with a note of what happened. Only when the user agrees it is settled. Then commit the changed file.",
+        "Mark a follow-up done, with a note of what happened. Only when the user agrees it is settled. The answer says whether there is a file to commit.",
       inputSchema: inputSchema(closeInputSchema),
       annotations: { title: "Close a follow-up", readOnlyHint: false, destructiveHint: false, idempotentHint: true },
       call: (args) =>
         safely(async () => {
           const { id, note } = parseArgs(closeInputSchema, args);
-          const closed = await closeFollowup(await store(), id, { today: today(), note });
-          return { text: `Closed ${closed.id}. Commit ${closed.path}.` };
+          const where = await storeOf(id);
+          const closed = await closeFollowup(where, id, { today: today(), note });
+          return { text: `Closed ${closed.id}. ${saved(where, closed.path)}` };
         }),
     },
   ];
 }
 
 export const SERVER_INSTRUCTIONS =
-  "aftercheck keeps follow-ups on shipped changes in the repo (.aftercheck/*.yml). When you tell the user to check something later (a metric, new crashes, a manual test), record it with add_followup instead. Prefer an agent check (source: agent) whenever a number exists that you can get with your tools. When follow-ups are due, mention them; if the user wants them checked, call run_check, measure what agent checks ask for, save it with record_result, and report the numbers and the if_pass/if_fail step. Close them with close_followup only when the user agrees.";
+  "aftercheck keeps follow-ups on shipped changes, in the repo (.aftercheck/*.yml) or in the user's private store. When you tell the user to check something later (a metric, new crashes, a manual test), record it with add_followup instead. Prefer an agent check (source: agent) whenever a number exists that you can get with your tools. When follow-ups are due, mention them; if the user wants them checked, call run_check, measure what agent checks ask for, save it with record_result, and report the numbers and the if_pass/if_fail step. Close them with close_followup only when the user agrees.";

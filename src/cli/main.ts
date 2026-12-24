@@ -7,6 +7,7 @@ import { addCommand } from "./commands/add.js";
 import { hookCommand } from "./commands/hook.js";
 import { initCommand } from "./commands/init.js";
 import { dueCommand, listCommand } from "./commands/list.js";
+import { moveCommand } from "./commands/move.js";
 import { recordCommand } from "./commands/record.js";
 import { reportCommand, runCommand } from "./commands/run.js";
 import { scanCommand } from "./commands/scan.js";
@@ -17,7 +18,7 @@ import type { CliIo } from "./context.js";
 
 type Command = (args: string[], io: CliIo) => Promise<number>;
 
-export const HELP = `aftercheck: follow-ups on shipped changes, kept in the repo (.aftercheck/*.yml)
+export const HELP = `aftercheck: follow-ups on shipped changes, kept in the repo (.aftercheck/*.yml) or privately (~/.aftercheck)
 
 Usage: aftercheck <command> [options]
 
@@ -32,7 +33,8 @@ Usage: aftercheck <command> [options]
   snooze <id> <when>                         move the due date (3d, 1w, 2026-12-20)
   validate                                   check every file against the schema
   sources                                    check sources and notifiers, with examples
-  init [--hook] [--workflow] [--snippet F]   set up the folder, agent hook, Action, AGENTS.md
+  init [--private]                           set up this repo for its agents, or private follow-ups for every folder
+  move --private | --repo                    move this project's follow-ups out of the repo, or into it
   hook session-start | stop                  agent hooks: due follow-ups at start; the follow-up guard at stop
   mcp                                        start the MCP server (stdio)
 
@@ -67,6 +69,7 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   sources: sourcesCommand,
   scan: scanCommand,
   init: initCommand,
+  move: moveCommand,
   hook: hookCommand,
   mcp: mcpCommand,
 };

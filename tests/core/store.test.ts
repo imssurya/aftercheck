@@ -19,13 +19,13 @@ describe("store", () => {
   it("finds .aftercheck by walking up to the git root", async () => {
     const repo = await tempRepo({ ".aftercheck/2026-12-06-a.yml": MINIMAL, "src/deep/file.ts": "" });
     const store = await resolveStore({ cwd: path.join(repo, "src/deep") });
-    expect(store).toEqual({ dir: path.join(repo, ".aftercheck"), root: repo, exists: true });
+    expect(store).toEqual({ dir: path.join(repo, ".aftercheck"), root: repo, exists: true, isPrivate: false });
   });
 
   it("points at <git root>/.aftercheck when there is none yet", async () => {
     const repo = await tempRepo({ "src/file.ts": "" });
     const store = await resolveStore({ cwd: path.join(repo, "src") });
-    expect(store).toEqual({ dir: path.join(repo, ".aftercheck"), root: repo, exists: false });
+    expect(store).toEqual({ dir: path.join(repo, ".aftercheck"), root: repo, exists: false, isPrivate: false });
     expect(await loadFollowups(store)).toEqual({ followups: [], problems: [] });
   });
 

@@ -1,6 +1,8 @@
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Document, isMap, isScalar, parseDocument, visit } from "yaml";
+import { findFollowupDir, followupPlace, placeOf, privateDir, privateProjects } from "../guard/stop-guard.js";
+import type { Env } from "../guard/stop-guard.js";
 import { getNotifier } from "../notifiers/index.js";
 import { DATE_PATTERN } from "./dates.js";
 import { followupSchema, formatIssues, withoutNulls } from "./schema.js";
@@ -11,11 +13,13 @@ export const FOLLOWUP_DIR = ".aftercheck";
 export const SCHEMA_URL = "https://unpkg.com/aftercheck@0/schema/followup.schema.json";
 
 export interface Store {
-  /** The `.aftercheck` folder. */
+  /** The folder with the follow-up files: a repo's `.aftercheck`, or a project's folder in the private store. */
   dir: string;
-  /** The folder that holds it (usually the repo root). */
+  /** The project's folder (usually the repo root). */
   root: string;
   exists: boolean;
+  /** In ~/.aftercheck, only on this machine: there is nothing to commit. */
+  isPrivate: boolean;
 }
 
 export interface FileProblem {
@@ -49,28 +53,74 @@ async function exists(candidate: string): Promise<boolean> {
   }
 }
 
+const PROJECT_FILE = "project.json";
+
+/** The project folder a private folder belongs to, from its project.json. */
+export async function projectRootOf(dir: string): Promise<string | undefined> {
+  try {
+    const parsed: unknown = JSON.parse(await readFile(path.join(dir, PROJECT_FILE), "utf8"));
+    return typeof parsed === "object" && parsed !== null && "root" in parsed && typeof parsed.root === "string" ? parsed.root : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export interface ResolveOptions {
+  cwd: string;
+  dir?: string;
+  env?: Env;
+  /**
+   * For a new follow-up: a worktree gets its own `.aftercheck` (it's committed with the change), and a folder
+   * outside git becomes its own project.
+   */
+  forNew?: boolean;
+}
+
 /**
- * Finds the `.aftercheck` folder: an explicit `dir`, else the nearest one
- * walking up from `cwd` (stopping at the git root). When there is none, it
- * points at `<git root or cwd>/.aftercheck`, created on the first `add`.
+ * Finds where a folder's follow-ups live: an explicit `dir`, else the nearest `.aftercheck` walking up from
+ * `cwd` to the git root, else (for a worktree) its main checkout's, else the private store when it's set up.
+ * With none of these it points at `<git root or cwd>/.aftercheck`, created on the first `add`.
  */
-export async function resolveStore(options: { cwd: string; dir?: string }): Promise<Store> {
+export async function resolveStore(options: ResolveOptions): Promise<Store> {
+  const { cwd, env = {} } = options;
   if (options.dir) {
-    const dir = path.resolve(options.cwd, options.dir);
-    return { dir, root: path.dirname(dir), exists: await isDirectory(dir) };
+    const dir = path.resolve(cwd, options.dir);
+    return { dir, root: path.dirname(dir), exists: await isDirectory(dir), isPrivate: false };
   }
-  let current = path.resolve(options.cwd);
-  for (;;) {
-    const candidate = path.join(current, FOLLOWUP_DIR);
-    if (await isDirectory(candidate)) return { dir: candidate, root: current, exists: true };
-    const isGitRoot = await exists(path.join(current, ".git"));
-    const parent = path.dirname(current);
-    if (isGitRoot || parent === current) {
-      const root = isGitRoot ? current : path.resolve(options.cwd);
-      return { dir: path.join(root, FOLLOWUP_DIR), root, exists: false };
-    }
-    current = parent;
+  const place = placeOf(cwd);
+  const found = followupPlace(cwd, env);
+  const isOwn = found !== undefined && !found.isPrivate && !path.relative(place.root, found.dir).startsWith("..");
+  if (found && !found.isPrivate && (isOwn || !options.forNew || !place.isGit)) {
+    return { dir: found.dir, root: path.dirname(found.dir), exists: true, isPrivate: false };
   }
+  if (found?.isPrivate) {
+    const projects = path.dirname(found.dir);
+    const root = place.mainCheckout ?? place.root;
+    const dir = options.forNew ? privateDir(projects, root) : found.dir;
+    return { dir, root: (await projectRootOf(dir)) ?? root, exists: await isDirectory(dir), isPrivate: true };
+  }
+  return { dir: path.join(place.root, FOLLOWUP_DIR), root: place.root, exists: false, isPrivate: false };
+}
+
+/** A project's two possible stores, its repo folder and its private one. Undefined until the private store is set up. */
+export async function projectStores(cwd: string, env: Env): Promise<{ repo: Store; private: Store } | undefined> {
+  const projects = privateProjects(env);
+  if (!projects) return undefined;
+  const place = placeOf(cwd);
+  const root = place.mainCheckout ?? place.root;
+  const repoDir = findFollowupDir(cwd, env) ?? path.join(root, FOLLOWUP_DIR);
+  const dir = privateDir(projects, root);
+  return {
+    repo: { dir: repoDir, root: path.dirname(repoDir), exists: await isDirectory(repoDir), isPrivate: false },
+    private: { dir, root, exists: await isDirectory(dir), isPrivate: true },
+  };
+}
+
+/** Creates the store's folder. A private one also notes which project it's for. */
+export async function ensureStore(store: Store): Promise<void> {
+  await mkdir(store.dir, { recursive: true });
+  const note = path.join(store.dir, PROJECT_FILE);
+  if (store.isPrivate && !(await exists(note))) await writeFile(note, `${JSON.stringify({ root: store.root }, null, 2)}\n`);
 }
 
 function idFromPath(file: string): string {
@@ -188,7 +238,7 @@ export async function writeNewFollowup(
   content: Readonly<Record<string, unknown>>,
   slug: string,
 ): Promise<LoadedFollowup> {
-  await mkdir(store.dir, { recursive: true });
+  await ensureStore(store);
   const created = followup.created ?? followup.due;
   let id = `${created}-${slug}`;
   for (let attempt = 2; await exists(path.join(store.dir, `${id}.yml`)); attempt += 1) {

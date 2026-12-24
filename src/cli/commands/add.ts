@@ -3,6 +3,7 @@ import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { addFollowup } from "../../core/actions.js";
 import type { AddInput } from "../../core/actions.js";
+import { rememberRepo } from "../../core/projects.js";
 import { parseCommandArgs } from "../args.js";
 import { createContext, relativePath, UsageError } from "../context.js";
 import type { CliIo } from "../context.js";
@@ -99,12 +100,15 @@ export async function addCommand(args: string[], io: CliIo): Promise<number> {
     notify: values.notify ?? stringList(base.notify),
     slug: values.slug ?? stringOf(base.slug),
   };
-  const created = await addFollowup(context.store, input, context.today);
+  const store = await context.storeForNew();
+  const created = await addFollowup(store, input, context.today);
+  await rememberRepo({ ...store, exists: true }, io.env).catch(() => undefined);
   if (context.json) {
     context.printJson({ id: created.id, path: created.path, followup: created.data });
     return 0;
   }
   context.out(`${context.style("Created", "green")} ${relativePath(context, created.path)} (due ${created.data.due})`);
-  context.out(context.style(`Commit it with the change. Run it early: ${context.cli} run ${created.id}`, "dim"));
+  const saved = store.isPrivate ? "Kept privately, only on this machine." : "Commit it with the change.";
+  context.out(context.style(`${saved} Run it early: ${context.cli} run ${created.id}`, "dim"));
   return 0;
 }

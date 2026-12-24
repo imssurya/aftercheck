@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Private follow-ups, for every folder.** `aftercheck init --private` sets up `~/.aftercheck`: follow-ups for folders that
+  aren't git repos, or whose repo shouldn't have them, kept only on your machine. A repo with its own `.aftercheck/` works
+  as before. `aftercheck move --private` and `--repo` move a project's follow-ups in and out.
+- **Worktrees see their main checkout's follow-ups.**
+- **Due in another project?** With the private store, session start also names the other projects with something due, once a
+  day. `run`, `done`, `snooze` and `record` find a follow-up by its id from any folder.
+- **The guard stays quiet when the agent scheduled its own return** (a wake-up, a cron job or a monitor).
 - **`scan` and the guard match far more accurately.** A date must still be to come ("live since 18 December" no longer
   counts), "check" and "review" as nouns count only when they're scheduled, and "I'll record it" has to be about a check.
   A sentence that names a day now counts as certain. In the author's own sessions, about 8 in 10 results are now real

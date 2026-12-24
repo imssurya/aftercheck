@@ -66,7 +66,7 @@ export async function listCommand(args: string[], io: CliIo): Promise<number> {
     return 0;
   }
   if (shown.length === 0) {
-    const where = context.store.exists ? relativePath(context, context.store.dir) : "this repo";
+    const where = context.store.isPrivate ? "this project" : context.store.exists ? relativePath(context, context.store.dir) : "this repo";
     context.out(`No ${values.all ? "" : "open "}follow-ups in ${where}. Add one: ${context.cli} add --help`);
     return 0;
   }

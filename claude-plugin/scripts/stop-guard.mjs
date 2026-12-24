@@ -10,6 +10,7 @@
  * of src/): `npm run build` copies its compiled JS into the Claude Code plugin as
  * claude-plugin/scripts/stop-guard.mjs, which runs at the end of every turn (~50 ms).
  */
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -250,6 +251,11 @@ export function recordsFollowup(block) {
     const file = typeof input.file_path === "string" ? input.file_path : "";
     return /[\\/]\.aftercheck[\\/][^\\/]+\.ya?ml$/.test(file);
 }
+const SCHEDULERS = new Set(["ScheduleWakeup", "CronCreate", "Monitor"]);
+/** Does this tool call make the agent come back by itself (a wake-up, a cron job, a monitor)? */
+export function schedulesItself(block) {
+    return block.type === "tool_use" && typeof block.name === "string" && SCHEDULERS.has(block.name);
+}
 /** Reads the current turn (after the last prompt) from a Claude Code transcript (JSONL). */
 export function readTurn(transcript) {
     const entries = [];
@@ -283,20 +289,134 @@ export function readTurn(transcript) {
     return {
         startedAt: startedAt && !Number.isNaN(startedAt.getTime()) ? startedAt : undefined,
         recorded: turn.some((entry) => blocksOf(entry).some(recordsFollowup)),
+        scheduled: turn.some((entry) => blocksOf(entry).some(schedulesItself)),
         lastText,
     };
 }
-/** Finds `.aftercheck/` from the project folder, walking up to the git root. */
-export function findFollowupDir(start) {
+/** The private store, for follow-ups that don't belong in a repo: AFTERCHECK_HOME, else ~/.aftercheck. */
+export function privateHome(env) {
+    if (env.AFTERCHECK_HOME)
+        return path.resolve(env.AFTERCHECK_HOME);
+    const home = env.HOME ?? env.USERPROFILE;
+    return home ? path.join(home, ".aftercheck") : undefined;
+}
+/** The private store's projects folder, once `aftercheck init --private` has made it. */
+export function privateProjects(env) {
+    const home = privateHome(env);
+    const projects = home ? path.join(home, "projects") : undefined;
+    return projects && existsSync(projects) ? projects : undefined;
+}
+function realPath(file) {
+    try {
+        return realpathSync(file);
+    }
+    catch {
+        return path.resolve(file);
+    }
+}
+/** The private folder for a project: its name, plus a hash of its path to tell two "web" folders apart. */
+export function privateDir(projects, root) {
+    const real = realPath(root);
+    const name = path.basename(real).replace(/[^\w.-]+/g, "-") || "root";
+    return path.join(projects, `${name}-${createHash("sha256").update(real).digest("hex").slice(0, 6)}`);
+}
+/** In a worktree, `.git` is a file: "gitdir: /repo/.git/worktrees/name". */
+function mainCheckoutOf(gitFile) {
+    try {
+        const target = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(gitFile, "utf8"))?.[1];
+        const checkout = target && /^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+$/.exec(path.resolve(path.dirname(gitFile), target))?.[1];
+        return checkout && existsSync(checkout) ? checkout : undefined;
+    }
+    catch {
+        return undefined; // .git is a folder: a normal checkout.
+    }
+}
+export function placeOf(start) {
+    let current = path.resolve(start);
+    for (;;) {
+        const git = path.join(current, ".git");
+        if (existsSync(git))
+            return { root: current, isGit: true, mainCheckout: mainCheckoutOf(git) };
+        const parent = path.dirname(current);
+        if (parent === current)
+            return { root: path.resolve(start), isGit: false };
+        current = parent;
+    }
+}
+/** Finds a repo's own `.aftercheck/`, walking up from `start` to the git root. Never the private store itself. */
+export function findFollowupDir(start, env = {}) {
+    const home = privateHome(env);
     let current = path.resolve(start);
     for (;;) {
         const candidate = path.join(current, ".aftercheck");
-        if (existsSync(candidate))
+        if (candidate !== home && existsSync(candidate))
             return candidate;
         const parent = path.dirname(current);
         if (existsSync(path.join(current, ".git")) || parent === current)
             return undefined;
         current = parent;
+    }
+}
+/** Outside git, a folder belongs to the nearest folder above it that has private follow-ups. */
+function privateDirFor(projects, place) {
+    const own = privateDir(projects, place.mainCheckout ?? place.root);
+    if (place.isGit)
+        return own;
+    for (let current = place.root;; current = path.dirname(current)) {
+        const candidate = privateDir(projects, current);
+        if (existsSync(candidate))
+            return candidate;
+        if (path.dirname(current) === current)
+            return own;
+    }
+}
+/**
+ * Where a folder's follow-ups live: the repo's own `.aftercheck/`, else its main checkout's (for a worktree),
+ * else the private store, if that's set up.
+ */
+export function followupPlace(start, env) {
+    const own = findFollowupDir(start, env);
+    if (own)
+        return { dir: own, isPrivate: false };
+    const place = placeOf(start);
+    const shared = place.mainCheckout ? path.join(place.mainCheckout, ".aftercheck") : undefined;
+    if (shared && existsSync(shared))
+        return { dir: shared, isPrivate: false };
+    const projects = privateProjects(env);
+    return projects ? { dir: privateDirFor(projects, place), isPrivate: true } : undefined;
+}
+/** A quick look, without parsing, at whether any private follow-up may be due. Keeps session start fast when nothing is. */
+export function mayBeDue(env, now) {
+    const projects = privateProjects(env);
+    if (!projects)
+        return false;
+    const today = isoDay(localDay(now));
+    const isDue = (file) => {
+        const text = readFileSync(file, "utf8");
+        const due = /^due:\s*["']?(\d{4}-\d{2}-\d{2})/m.exec(text)?.[1];
+        return due !== undefined && due <= today && !/^status:\s*["']?done/m.test(text);
+    };
+    const dirs = [...readdirSync(projects).map((name) => path.join(projects, name)), ...knownRepos(env).map((root) => path.join(root, ".aftercheck"))];
+    return dirs.some((dir) => {
+        try {
+            return readdirSync(dir).some((name) => /\.ya?ml$/.test(name) && isDue(path.join(dir, name)));
+        }
+        catch {
+            return false;
+        }
+    });
+}
+/** Repos with their own `.aftercheck/` that aftercheck has seen on this machine, kept in the private store. */
+export function knownRepos(env) {
+    const home = privateHome(env);
+    if (!home)
+        return [];
+    try {
+        const parsed = JSON.parse(readFileSync(path.join(home, "repos.json"), "utf8"));
+        return Array.isArray(parsed) ? parsed.filter((root) => typeof root === "string") : [];
+    }
+    catch {
+        return [];
     }
 }
 function changedSince(dir, since) {
@@ -315,10 +435,10 @@ export function stopGuard(input, env, options) {
         return { block: false, why: "Claude is already continuing after a stop hook" };
     if ((env.AFTERCHECK_GUARD ?? "").toLowerCase() === "off")
         return { block: false, why: "AFTERCHECK_GUARD=off" };
-    const dir = findFollowupDir(env.CLAUDE_PROJECT_DIR ?? input.cwd ?? options.cwd);
+    const dir = followupPlace(env.CLAUDE_PROJECT_DIR ?? input.cwd ?? options.cwd, env)?.dir;
     if (!dir)
         return { block: false, why: "this project has no .aftercheck/ folder" };
-    let turn = { recorded: false };
+    let turn = { recorded: false, scheduled: false };
     if (input.transcript_path) {
         try {
             turn = readTurn(readFileSync(input.transcript_path, "utf8"));
@@ -333,6 +453,8 @@ export function stopGuard(input, env, options) {
         return { block: false, why: "no deferred check in the last message" };
     if (turn.recorded)
         return { block: false, why: "a follow-up was recorded in this turn" };
+    if (turn.scheduled)
+        return { block: false, why: "the agent scheduled its own return in this turn" };
     const since = turn.startedAt ?? new Date(options.now.getTime() - FALLBACK_WINDOW_MS);
     if (changedSince(dir, since))
         return { block: false, why: "a follow-up file changed in this turn" };

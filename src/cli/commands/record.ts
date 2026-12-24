@@ -1,8 +1,9 @@
 import { recordResult } from "../../core/actions.js";
+import { storeWith } from "../../core/projects.js";
 import { renderText } from "../../core/report.js";
 import { runFollowup } from "../../core/runner.js";
 import { parseCommandArgs } from "../args.js";
-import { createContext, relativePath, UsageError } from "../context.js";
+import { createContext, savedHint, UsageError } from "../context.js";
 import type { CliIo } from "../context.js";
 
 const USAGE = `aftercheck record <id> --value <name>=<number> [--value …] --evidence <text> [--check <n>]
@@ -37,8 +38,9 @@ export async function recordCommand(args: string[], io: CliIo): Promise<number> 
   const check = values.check === undefined ? undefined : Number(values.check);
   if (check !== undefined && (!Number.isInteger(check) || check < 1)) throw new UsageError("--check takes the check's number, starting at 1");
   const context = await createContext(io, values);
+  const store = await storeWith(context.store, ref, io.env);
   const { followup } = await recordResult(
-    context.store,
+    store,
     ref,
     { check, values: Object.fromEntries(values.value.map(parseValue)), evidence: values.evidence },
     io.now,
@@ -49,6 +51,6 @@ export async function recordCommand(args: string[], io: CliIo): Promise<number> 
     return 0;
   }
   context.out(renderText(report));
-  context.out(context.style(`Recorded. Commit ${relativePath(context, followup.path)}.`, "dim"));
+  context.out(context.style(`Recorded. ${savedHint(context, store, followup.path, "")}`, "dim"));
   return 0;
 }
