@@ -1,6 +1,6 @@
 import { resumeCommand } from "../../board/ask.js";
 import { byProject, loadAgenda, onlyProject } from "../../core/agenda.js";
-import type { AgendaItem, ClosedItem, ProjectAgenda } from "../../core/agenda.js";
+import type { Agenda, AgendaItem, ClosedItem, ProjectAgenda } from "../../core/agenda.js";
 import { whenText } from "../../core/dates.js";
 import { sourceText } from "../../core/your-turn.js";
 import type { YourTurnItem } from "../../core/your-turn.js";
@@ -17,7 +17,7 @@ const USAGE = `aftercheck next [--by-project] [--project <name>] [--all] [--json
 
   --by-project      group the list by project, the ones with something due first
   --project <name>  only projects with this in their name
-  --all             every "your turn" item, not only the newest 5
+  --all             every "your turn" item, also from earlier chats, not only the newest 5
 
   Without private follow-ups (aftercheck init --private) it only knows this repo.`;
 
@@ -35,17 +35,29 @@ function inBrackets(context: CommandContext, ...parts: (string | undefined | fal
   return context.style(`(${parts.filter(Boolean).join(", ")})`, "dim");
 }
 
-function printYourTurn(context: CommandContext, items: readonly YourTurnItem[], { withProject, all }: PrintOptions): void {
-  if (items.length === 0) return;
-  context.out(context.style("Your turn", "bold", "yellow"));
-  const shown = all ? items : items.slice(0, SHOWN);
-  for (const item of shown) {
+function printTurns(context: CommandContext, items: readonly YourTurnItem[], withProject: boolean): void {
+  for (const item of items) {
     context.out(`- ${item.text}  ${inBrackets(context, withProject && item.project, sourceText(item, context.today))}`);
     context.out(context.style(`  ${item.id}`, "dim"));
     const reopen = resumeCommand(item, context.io.env);
     if (reopen) context.out(context.style(`  ${reopen}`, "dim"));
   }
-  if (shown.length < items.length) context.out(`  ${items.length - shown.length} more: add --all to see them.`);
+}
+
+function printYourTurn(context: CommandContext, { yourTurn, earlier }: Pick<Agenda, "yourTurn" | "earlier">, { withProject, all }: PrintOptions): void {
+  if (yourTurn.length + earlier.length === 0) return;
+  context.out(context.style("Your turn", "bold", "yellow"));
+  const shown = all ? yourTurn : yourTurn.slice(0, SHOWN);
+  printTurns(context, shown, withProject);
+  const rest = [
+    shown.length < yourTurn.length ? `${yourTurn.length - shown.length} more` : undefined,
+    !all && earlier.length > 0 ? `${earlier.length} older, probably settled` : undefined,
+  ].filter(Boolean);
+  if (rest.length > 0) context.out(`  ${rest.join(", and ")}: add --all to see them.`);
+  context.out("");
+  if (!all || earlier.length === 0) return;
+  context.out(`${context.style("Earlier", "bold")}  ${context.style("(you've had a newer chat there since, so these may be settled)", "dim")}`);
+  printTurns(context, earlier, withProject);
   context.out("");
 }
 
@@ -91,7 +103,7 @@ function printProject(context: CommandContext, group: ProjectAgenda, all: boolea
   context.out(`${context.style(group.project, "bold", "cyan")}  ${context.style(projectSummary(group), "dim")}`);
   context.out("");
   printOpen(context, "Due", group.open.slice(0, group.dueCount), "red", false);
-  printYourTurn(context, group.yourTurn, { withProject: false, all });
+  printYourTurn(context, group, { withProject: false, all });
   printOpen(context, "Later", group.open.slice(group.dueCount), "cyan", false);
   printClosed(context, group.closed, false);
 }
@@ -115,12 +127,12 @@ export async function nextCommand(args: string[], io: CliIo): Promise<number> {
     context.printJson(values["by-project"] ? { today: agenda.today, projects: groups, problems: agenda.problems } : agenda);
     return 0;
   }
-  const { yourTurn, overdue, dueToday, thisWeek, later, closed } = agenda;
+  const { overdue, dueToday, thisWeek, later, closed } = agenda;
   const all = values.all ?? false;
   if (values["by-project"]) {
     for (const group of groups) printProject(context, group, all);
   } else {
-    printYourTurn(context, yourTurn, { withProject: true, all });
+    printYourTurn(context, agenda, { withProject: true, all });
     printOpen(context, "Overdue", overdue, "red");
     printOpen(context, "Today", dueToday, "yellow");
     printOpen(context, "This week", thisWeek, "cyan");

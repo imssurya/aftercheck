@@ -91,7 +91,7 @@ describe("aftercheck scan", () => {
       },
       ["--json"],
     );
-    expect(JSON.parse(result.stdout)).toEqual({ days: 30, sessions: 1, agents: { claude: 1 }, turns: 2, recorded: 1, forgotten: [], yourTurn: [] });
+    expect(JSON.parse(result.stdout)).toEqual({ days: 30, sessions: 1, agents: { claude: 1 }, turns: 2, recorded: 1, forgotten: [], yourTurn: [], earlier: [] });
   });
 
   it("stays in this repo unless asked, and tells look-alike folders apart", async () => {

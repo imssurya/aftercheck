@@ -58,6 +58,7 @@ describe("findYourTurn", () => {
     ["All done.\n\nAnything else?"],
     ["Done.\n\nWhat would you like to do next?"],
     ["Pick one:\n- the first one?\n- or this one?"],
+    ["**Waiting on you:** nothing. Keep the laptop plugged in until the upload is done."],
   ])("leaves out %j", (message) => {
     expect(texts(message)).toEqual([]);
   });
@@ -65,9 +66,9 @@ describe("findYourTurn", () => {
 
 /** One end of a turn, as each agent's hook sends it. */
 const INPUTS: Record<HookFormat, (session: string, cwd: string, says: string, transcript: string) => Record<string, unknown>> = {
-  claude: (session, cwd, says) => ({ session_id: session, cwd, last_assistant_message: says }),
-  codex: (session, cwd, says) => ({ session_id: session, cwd, last_assistant_message: says, turn_id: "t" }),
-  gemini: (session, cwd, says) => ({ session_id: session, cwd, prompt_response: says }),
+  claude: (session, cwd, says, transcript) => ({ session_id: session, cwd, last_assistant_message: says, transcript_path: transcript || undefined }),
+  codex: (session, cwd, says, transcript) => ({ session_id: session, cwd, last_assistant_message: says, transcript_path: transcript || undefined, turn_id: "t" }),
+  gemini: (session, cwd, says, transcript) => ({ session_id: session, cwd, prompt_response: says, transcript_path: transcript || undefined }),
   antigravity: (session, cwd, _says, transcript) => ({ conversationId: session, rootConversationId: session, workspacePaths: [cwd], transcriptPath: transcript, terminationReason: "NO_TOOL_CALL" }),
 };
 
@@ -77,10 +78,15 @@ let base = "";
 let env: Record<string, string> = {};
 
 /** Ends a turn in a folder below `base`. */
-function end(says: string, options: { format?: HookFormat; session?: string; cwd?: string; again?: boolean; env?: Record<string, string>; transcript?: string } = {}): boolean {
-  const { format = "claude", session = "s1", cwd = "shop", again = false, transcript = "" } = options;
+function end(says: string, options: { format?: HookFormat; session?: string; cwd?: string; again?: boolean; env?: Record<string, string>; transcript?: string; now?: Date } = {}): boolean {
+  const { format = "claude", session = "s1", cwd = "shop", again = false, transcript = "", now = NOW } = options;
   const input = { ...INPUTS[format](session, path.join(base, cwd), says, transcript), stop_hook_active: again };
-  return endTurn(parseInput(JSON.stringify(input)), { ...env, ...options.env }, { cwd: base, now: NOW, format }).block;
+  return endTurn(parseInput(JSON.stringify(input)), { ...env, ...options.env }, { cwd: base, now, format }).block;
+}
+
+/** An agent's session file with these lines. */
+async function chat(...lines: Record<string, unknown>[]): Promise<string> {
+  return path.join(await tempFolder({ "t.jsonl": lines.map((line) => JSON.stringify(line)).join("\n") }), "t.jsonl");
 }
 
 async function saved(): Promise<Record<string, SessionTurn>> {
@@ -105,6 +111,7 @@ describe("the end of a turn", () => {
         root: path.join(base, "shop"),
         cwd: path.join(base, "shop/src"),
         at: NOW.toISOString(),
+        startedAt: NOW.toISOString(),
         items: [
           { kind: "list", text: "Test the upload on your phone." },
           { kind: "list", text: "Approve the privacy text." },
@@ -121,7 +128,23 @@ describe("the end of a turn", () => {
     expect(files["claude-s1.json"]?.items).toEqual([{ kind: "list", text: "Approve the privacy text." }]);
     expect(files["claude-s2.json"]?.items).toHaveLength(1);
     end("Everything is merged.");
-    expect(Object.keys(await saved())).toEqual(["claude-s2.json"]);
+    expect((await saved())["claude-s1.json"]?.items).toEqual([]);
+  });
+
+  it("knows when the chat started: from its file, else from its first turn", async () => {
+    end(SAYS, { transcript: "", session: "first" });
+    end("Done.", { session: "first", now: new Date(NOW.getTime() + 3_600_000) });
+    end(SAYS, { session: "claude", transcript: await chat({ type: "user", entrypoint: "cli", timestamp: "2026-12-20T10:00:00.000Z" }, { type: "user", timestamp: "2026-12-21T10:00:00.000Z" }) });
+    end(SAYS, { format: "gemini", session: "gemini", transcript: await chat({ sessionId: "x", startTime: "2026-12-19T10:00:00.000Z" }) });
+    end(SAYS, { session: "script", transcript: await chat({ type: "user", entrypoint: "sdk-cli", timestamp: "2026-12-20T10:00:00.000Z" }) });
+    end("Done.", { format: "codex", session: "exec", transcript: await chat({ timestamp: "2026-12-20T10:00:00.000Z", type: "session_meta", payload: { id: "x", source: "exec" } }) });
+    const files = await saved();
+    expect(Object.fromEntries(Object.entries(files).map(([name, { startedAt }]) => [name, startedAt]))).toEqual({
+      "claude-first.json": NOW.toISOString(),
+      "claude-claude.json": "2026-12-20T10:00:00.000Z",
+      "gemini-gemini.json": "2026-12-19T10:00:00.000Z",
+      "claude-script.json": undefined,
+    });
   });
 
   it("keeps the list when a hook sends the agent back and the second answer is short", async () => {

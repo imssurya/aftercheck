@@ -40,6 +40,8 @@ export interface ScanResult {
   forgotten: DeferredCheck[];
   /** What the sessions of the last 14 days left for the user when they ended, newest first. */
   yourTurn: YourTurnItem[];
+  /** The same, from before the last chat in that project: probably settled there. */
+  earlier: YourTurnItem[];
 }
 
 export interface ScanOptions {
@@ -88,7 +90,7 @@ function withoutRepeats(found: readonly DeferredCheck[]): DeferredCheck[] {
 }
 
 export async function scan(options: ScanOptions): Promise<ScanResult> {
-  const result: ScanResult = { sessions: 0, agents: {}, turns: 0, recorded: 0, forgotten: [], yourTurn: [] };
+  const result: ScanResult = { sessions: 0, agents: {}, turns: 0, recorded: 0, forgotten: [], yourTurn: [], earlier: [] };
   const looked: Session[] = [];
   for (const session of await readSessions(options)) {
     const { agent, id, turns } = session;
@@ -123,8 +125,9 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
   }
   result.forgotten = withoutRepeats(result.forgotten.toSorted((a, b) => b.at.localeCompare(a.at)));
   const turns = turnsOf(looked, projectOf).map((turn) => ({ ...turn, items: turn.items.map((item) => ({ ...item, text: redact(item.text) })) }));
-  const waiting = await withoutClosed(mergeTurns(turns, options.now ?? new Date()), options.env);
-  result.yourTurn = waiting.map((item) => ({ ...item, project: path.basename(item.root) }));
+  const waiting = (await withoutClosed(mergeTurns(turns, options.now ?? new Date()), options.env)).map((item) => ({ ...item, project: path.basename(item.root) }));
+  result.yourTurn = waiting.filter((item) => !item.isEarlier);
+  result.earlier = waiting.filter((item) => item.isEarlier);
   return result;
 }
 

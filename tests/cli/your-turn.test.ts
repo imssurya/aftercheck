@@ -25,8 +25,8 @@ async function endChat(cwd: string, says: string, now = NOW, session = "s1"): Pr
   return cli(cwd, ["hook", "stop"], now, JSON.stringify({ session_id: session, cwd: path.join(base, cwd), last_assistant_message: says }));
 }
 
-async function startSession(cwd: string, now = NOW): Promise<{ banner?: string; context?: string }> {
-  const { stdout } = await cli(cwd, ["hook", "session-start"], now, JSON.stringify({ cwd: path.join(base, cwd) }));
+async function startSession(cwd: string, now = NOW, session = "new"): Promise<{ banner?: string; context?: string }> {
+  const { stdout } = await cli(cwd, ["hook", "session-start"], now, JSON.stringify({ session_id: session, cwd: path.join(base, cwd) }));
   if (stdout === "") return {};
   const output = JSON.parse(stdout);
   return { banner: output.systemMessage, context: output.hookSpecificOutput.additionalContext };
@@ -37,8 +37,8 @@ async function ids(cwd: string): Promise<string[]> {
   return agenda.yourTurn.map((item: { id: string }) => item.id);
 }
 
-async function call(name: string, args: Record<string, unknown>): Promise<string> {
-  const tool = createTools({ cwd: path.join(base, "shop"), env, fetch: globalThis.fetch, now: () => NOW }).find((candidate) => candidate.name === name);
+async function call(name: string, args: Record<string, unknown>, now = NOW): Promise<string> {
+  const tool = createTools({ cwd: path.join(base, "shop"), env, fetch: globalThis.fetch, now: () => now }).find((candidate) => candidate.name === name);
   if (!tool) throw new Error(name);
   return (await tool.call(args)).text;
 }
@@ -76,7 +76,7 @@ describe("your turn", () => {
     expect((await cli("web", ["next"])).stdout).toContain("- Approve the privacy text.  (shop, 2026-12-27)");
   });
 
-  it("tells the next session in that project, once a day", async () => {
+  it("tells the next chat in that project, and is settled once the user goes on there", async () => {
     expect(await startSession("shop")).toEqual({});
     await endChat("shop", SAYS);
     expect(shouldRemind(path.join(base, "web"), env, NOW)).toBe(false);
@@ -86,9 +86,27 @@ describe("your turn", () => {
     expect(banner).toBe('aftercheck: 2 things are waiting for you here: "Test the upload on your phone."; "Approve the privacy text."');
     expect(context).toMatch(/- turn-[0-9a-f]{8}: Test the upload on your phone\. \(Claude, today\)/);
     expect(context).toContain("don't copy them into the repo");
-    expect(shouldRemind(path.join(base, "shop"), env, NOW)).toBe(false);
-    expect(await startSession("shop")).toEqual({});
-    expect((await startSession("shop", TOMORROW)).banner).toContain("2 things are waiting");
+    // The chat that said it knows, also when it's opened again.
+    expect(await startSession("shop", NOW, "s1")).toEqual({});
+    await endChat("shop", "Good to hear that it works on your phone.", TOMORROW, "s2");
+    expect(shouldRemind(path.join(base, "shop"), env, TOMORROW)).toBe(false);
+    expect(await startSession("shop", TOMORROW)).toEqual({});
+    const all = JSON.parse((await cli("shop", ["next", "--json"], TOMORROW)).stdout);
+    expect([all.yourTurn.length, all.earlier.length]).toEqual([0, 2]);
+  });
+
+  it("keeps settled things one step away", async () => {
+    await endChat("shop", SAYS);
+    await endChat("shop", "**Waiting on you:**\n- Pay the server bill.", TOMORROW, "s2");
+    const { stdout } = await cli("web", ["next"], TOMORROW);
+    expect(stdout).toContain("- Pay the server bill.");
+    expect(stdout).not.toContain("Test the upload");
+    expect(stdout).toContain("  2 older, probably settled: add --all to see them.");
+    const all = (await cli("web", ["next", "--by-project", "--all"], TOMORROW)).stdout;
+    expect(all).toMatch(/Earlier {2}\(you've had a newer chat there since, so these may be settled\)\n- Test the upload on your phone\./);
+    const id = /turn-[0-9a-f]{8}/.exec(all.slice(all.indexOf("Test the upload")))?.[0] ?? "";
+    expect((await cli("web", ["done", id], TOMORROW)).stdout).toBe("Off your list: Test the upload on your phone.\n");
+    expect(await call("list_due", {}, TOMORROW)).toMatch(/Pay the server bill[^]*\(1 from before the user's last chat there, probably settled: /);
   });
 
   it("says it after what's due", async () => {
@@ -142,7 +160,7 @@ describe("the first look", () => {
   it("scan shows what past chats left, with nothing set up and nothing written", async () => {
     env = { ...env, HOME: path.join(base, "other") };
     const run = await cli("web", ["scan"]);
-    expect(run.stdout).toContain("2 things your agents left for you in the last 14 days.");
+    expect(run.stdout).toContain("2 things your agents left for you.");
     expect(run.stdout).toContain("- 2026-12-22  Test the upload on your phone.");
     expect(run.stdout).toContain("claude --resume s7");
     expect(run.stdout).toContain("init --private");

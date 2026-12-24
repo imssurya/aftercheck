@@ -9,8 +9,8 @@
   and `--project <name>` shows one. In MCP: `list_due` with `all_projects`.
 - **Your turn: what agents left for you.** With private follow-ups, the end-of-turn hook keeps the list under "Waiting on
   you" and the question a chat ended on. `next`, the board and the next session in that project show them, with work
-  that nobody pushed or committed for a day. `done`, `drop` and `snooze` take their ids, and each comes with the command
-  that reopens its chat. `scan` lists them from past sessions. `AFTERCHECK_YOUR_TURN=off` turns it off.
+  that nobody pushed or committed for a day. Once you go on in a newer chat of that project, they're folded away by
+  themselves. `done`, `drop` and `snooze` take their ids, and each comes with the command that reopens its chat. `scan` lists them from past sessions. `AFTERCHECK_YOUR_TURN=off` turns it off.
 - **It remembers what worked.** A new session's agent gets the project's three newest results. `past_results` (MCP) and
   `aftercheck results [words]` look up others, `add_followup` names similar ones, and closing a follow-up asks for pass or
   fail and what was learned.

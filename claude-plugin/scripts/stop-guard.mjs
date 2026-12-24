@@ -16,7 +16,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 /** The agents whose hooks we answer, as `--format` names them. */
@@ -494,24 +494,24 @@ export function mayBeDue(env, now) {
     };
     return followupFiles(env).some(isDue);
 }
-/** Which day each project's "Your turn" was last brought up in a new session, by the project's folder. */
-export function turnsMentioned(env) {
-    try {
-        const parsed = JSON.parse(readFileSync(path.join(privateHome(env) ?? "", MENTIONED_FILE), "utf8"));
-        return isRecord(parsed) ? Object.fromEntries(Object.entries(parsed).map(([root, day]) => [root, stringOf(day)])) : {};
-    }
-    catch {
-        return {};
-    }
+/**
+ * Did the user go on in a newer chat of the project, after this one's last turn? Then that's where they answered, or
+ * chose not to, and nobody should have to tick it off as well. A chat that was already open doesn't count.
+ */
+export function isLeftBehind({ root, session, at }, turns) {
+    return turns.some((other) => other.root === root && other.session !== session && other.startedAt !== undefined && Date.parse(other.startedAt) > Date.parse(at));
 }
-export const MENTIONED_FILE = "last-your-turn.json";
-/** Did an agent leave something for the user in this project, that no session has brought up today? */
-function hasNewTurn(cwd, env, now) {
+/** Did the last chat in this project leave something for the user? */
+function hasOpenTurn(cwd, env) {
     const dir = yourTurnDir(env);
     const root = dir && existsSync(dir) ? turnRoot(cwd, env) : undefined;
-    if (!dir || !root || turnsMentioned(env)[root] === isoDay(localDay(now)))
+    if (!dir || !root)
         return false;
-    return readdirSync(dir).some((name) => readTurnFile(path.join(dir, name))?.root === root);
+    const turns = readdirSync(dir)
+        .map((name) => readTurnFile(path.join(dir, name)))
+        .filter((turn) => turn !== undefined)
+        .filter((turn) => turn.root === root);
+    return turns.some((turn) => turn.items.length > 0 && !isLeftBehind(turn, turns));
 }
 /**
  * Whether a session in this folder may need a reminder: its own follow-ups, a private one that may be due, something left
@@ -521,7 +521,7 @@ export function shouldRemind(cwd, env, now) {
     const place = followupPlace(cwd, env);
     if (!place)
         return false;
-    return !place.isPrivate || mayBeDue(env, now) || hasNewTurn(cwd, env, now) || filesIn(place.dir).some((file) => peek(file).hasResult);
+    return !place.isPrivate || mayBeDue(env, now) || hasOpenTurn(cwd, env) || filesIn(place.dir).some((file) => peek(file).hasResult);
 }
 /** Repos with their own `.aftercheck/` that aftercheck has seen on this machine, kept in the private store. */
 export function knownRepos(env) {
@@ -629,6 +629,8 @@ const WAITING_LEAD = String.raw `(?:(?:still|now|also|and|currently|all|only|ope
 /** A line that introduces what the user has to do. */
 const WAITING_HEADING = new RegExp(String.raw `^${WAITING_LEAD}(?:waiting (?:on|for) (?:you\b|your ${ANSWER}\b)|left (?:for|to) you\b|on your side\b|needs? (?:you\b|your ${ANSWER}\b)|your (?:turn|part|call|to-?dos?)\b|for you\b|only you can\b|you(?:['’]ll)? (?:still )?(?:need|have) to (?!know|remember|understand|be aware)\w*)[^.!?]{0,70}$`, "i");
 const NOTHING = /\b(?:nothing|none|no|not|never|don['’]t|isn['’]t|aren['’]t|won['’]t)\b/i;
+/** "Waiting on you: nothing. Keep the laptop plugged in." */
+const SAYS_NOTHING = /^(?:nothing|none)\b/i;
 /** A question that only keeps the chat going. */
 const SMALL_TALK = /^(?:anything else|what(?:['’]s| is) next|what (?:would|do) you (?:like|want)(?: me)? to (?:do|work on)(?: next)?\??$|how can I help|what can I|does (?:that|this) (?:help|make sense)|ready)/i;
 const LIST_LINE = /^(\s*)(?:[-*+•]|\d+[.)])\s+(.*)$/;
@@ -713,7 +715,7 @@ export function findYourTurn(message) {
     const question = lastQuestion(prose);
     if (question && !found.some(({ text }) => text.includes(question)))
         found.push({ kind: "question", text: question });
-    return found.filter(({ text }) => text !== "" && !(NOTHING.test(text) && text.length < 30)).slice(0, MAX_ITEMS);
+    return found.filter(({ text }) => text !== "" && !SAYS_NOTHING.test(text) && !(NOTHING.test(text) && text.length < 30)).slice(0, MAX_ITEMS);
 }
 /** Token shapes worth hiding even when we don't know the exact value. */
 const TOKEN_PATTERNS = [
@@ -763,13 +765,16 @@ export function turnRoot(cwd, env) {
 function turnFile(dir, agent, session) {
     return path.join(dir, `${agent}-${session.replace(/[^\w-]/g, "").slice(0, 80)}.json`);
 }
-/** Saves what a session left for the user, in place of what it left before. Only this account can read the file. */
+/**
+ * Saves what a session left for the user, in place of what it left before. A chat that left nothing is kept too: it
+ * shows that the user has been back in the project. Only this account can read the file.
+ */
 export function saveTurn(env, turn) {
     const dir = yourTurnDir(env);
     if (!dir)
         return;
     const file = turnFile(dir, turn.agent, turn.session);
-    if (turn.items.length === 0) {
+    if (turn.items.length === 0 && turn.startedAt === undefined) {
         rmSync(file, { force: true });
         return;
     }
@@ -788,11 +793,36 @@ export function readTurnFile(file) {
         const agent = HOOK_FORMATS.find((known) => known === parsed.agent);
         const items = parsed.items.filter(isRecord).map(({ kind, text }) => ({ kind: kind === "question" ? "question" : "list", text: stringOf(text) }));
         const turn = { session: stringOf(parsed.session), root: stringOf(parsed.root), cwd: stringOf(parsed.cwd), at: stringOf(parsed.at) };
-        return agent && turn.root && dateOf(turn.at) ? { agent, ...turn, items } : undefined;
+        const startedAt = dateOf(stringOf(parsed.startedAt))?.toISOString();
+        return agent && turn.root && dateOf(turn.at) ? { agent, ...turn, ...(startedAt === undefined ? {} : { startedAt }), items } : undefined;
     }
     catch {
         return undefined;
     }
+}
+/** Enough of a session file to have its first message in it. */
+const HEAD_BYTES = 256 * 1024;
+const FIRST_TIME = /"(?:timestamp|startTime|created_at)":\s*"([^"]+)"/;
+/** `claude -p` and the Agent SDK, and `codex exec`. */
+const RUN_BY_SCRIPT = /"entrypoint":\s*"sdk|"source":\s*"exec"/;
+function headOf(file) {
+    if (!file || !existsSync(file))
+        return "";
+    const head = Buffer.alloc(HEAD_BYTES);
+    const descriptor = openSync(file, "r");
+    try {
+        return head.toString("utf8", 0, readSync(descriptor, head, 0, HEAD_BYTES, 0));
+    }
+    finally {
+        closeSync(descriptor);
+    }
+}
+/** When someone started this chat: from its file, else its first turn we saw. Nothing when a script runs it. */
+function chatStart(transcript, before, now) {
+    const head = headOf(transcript);
+    if (RUN_BY_SCRIPT.test(head))
+        return undefined;
+    return dateOf(FIRST_TIME.exec(head)?.[1] ?? "")?.toISOString() ?? before?.startedAt ?? now.toISOString();
 }
 /** Keeps what this turn left for the user. It takes the place of what the session's turn before it left. */
 function collectTurn(input, env, options) {
@@ -805,13 +835,15 @@ function collectTurn(input, env, options) {
     if (!root)
         return;
     const message = input.last_assistant_message ?? (input.transcript_path ? readTurn(readFileSync(input.transcript_path, "utf8"), format).lastText : undefined);
+    const before = readTurnFile(turnFile(dir, format, input.session));
     let items = findYourTurn(message ?? "");
     if (input.stop_hook_active === true) {
         // A hook sent the agent back, and its second answer is often one line. What the first one listed still counts.
-        const before = readTurnFile(turnFile(dir, format, input.session))?.items ?? [];
-        items = [...before, ...items.filter((item) => !before.some(({ text }) => text === item.text))].slice(0, MAX_ITEMS);
+        const listed = before?.items ?? [];
+        items = [...listed, ...items.filter((item) => !listed.some(({ text }) => text === item.text))].slice(0, MAX_ITEMS);
     }
-    saveTurn(env, { agent: format, session: input.session, root, cwd, at: now.toISOString(), items });
+    const startedAt = chatStart(input.transcript_path, before, now);
+    saveTurn(env, { agent: format, session: input.session, root, cwd, at: now.toISOString(), ...(startedAt === undefined ? {} : { startedAt }), items });
 }
 /** The end of a turn: keeps what the agent left for the user, and says whether it still has to record a check. */
 export function endTurn(input, env, options) {

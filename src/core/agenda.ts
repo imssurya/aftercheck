@@ -45,6 +45,8 @@ export interface Agenda {
   today: string;
   /** What agents left for the user, newest first. */
   yourTurn: YourTurnItem[];
+  /** The same, from before the user's last chat in that project: probably settled there. */
+  earlier: YourTurnItem[];
   overdue: AgendaItem[];
   dueToday: AgendaItem[];
   /** Due in the next 7 days. */
@@ -64,7 +66,7 @@ function closedItems({ name: project, store: { root } }: Project, { id, data }: 
   return [...rounds, { project, root, id, title: data.title, closed: data.closed ?? data.due, result: data.result, note: data.note }];
 }
 
-export function buildAgenda(projects: readonly ProjectFollowups[], today: string, yourTurn: YourTurnItem[] = []): Agenda {
+export function buildAgenda(projects: readonly ProjectFollowups[], today: string, turns: readonly YourTurnItem[] = []): Agenda {
   const open = projects
     .flatMap(({ name, store, followups }) =>
       followups
@@ -89,7 +91,8 @@ export function buildAgenda(projects: readonly ProjectFollowups[], today: string
   const since = addDays(today, -RECENT);
   return {
     today,
-    yourTurn,
+    yourTurn: turns.filter((item) => !item.isEarlier),
+    earlier: turns.filter((item) => item.isEarlier),
     overdue: open.filter((item) => item.due < today),
     dueToday: open.filter((item) => item.due === today),
     thisWeek: open.filter((item) => item.due > today && item.due <= weekEnd),
@@ -110,15 +113,16 @@ export interface ProjectAgenda {
   /** How many checks are overdue or due today. */
   dueCount: number;
   yourTurn: YourTurnItem[];
+  earlier: YourTurnItem[];
   /** Open checks, soonest first. */
   open: AgendaItem[];
   closed: ClosedItem[];
 }
 
 /** The same agenda by project. First the ones with a check that's due, then the ones waiting for the user, then by the next check. */
-export function byProject({ today, yourTurn, overdue, dueToday, thisWeek, later, closed }: Agenda): ProjectAgenda[] {
+export function byProject({ today, yourTurn, earlier, overdue, dueToday, thisWeek, later, closed }: Agenda): ProjectAgenda[] {
   const open = [...overdue, ...dueToday, ...thisWeek, ...later];
-  const names = new Map([...closed, ...yourTurn, ...open].map(({ root, project }) => [root, project]));
+  const names = new Map([...earlier, ...closed, ...yourTurn, ...open].map(({ root, project }) => [root, project]));
   const groups = [...names].map(([root, project]): ProjectAgenda => {
     const checks = open.filter((item) => item.root === root);
     return {
@@ -126,6 +130,7 @@ export function byProject({ today, yourTurn, overdue, dueToday, thisWeek, later,
       root,
       dueCount: checks.filter((item) => item.due <= today).length,
       yourTurn: yourTurn.filter((item) => item.root === root),
+      earlier: earlier.filter((item) => item.root === root),
       open: checks,
       closed: closed.filter((item) => item.root === root),
     };
@@ -139,10 +144,11 @@ export function byProject({ today, yourTurn, overdue, dueToday, thisWeek, later,
 export function onlyProject(agenda: Agenda, name: string): Agenda {
   const wanted = name.toLowerCase();
   const isWanted = ({ project }: { project: string }): boolean => project.toLowerCase().includes(wanted);
-  const { yourTurn, overdue, dueToday, thisWeek, later, closed } = agenda;
+  const { yourTurn, earlier, overdue, dueToday, thisWeek, later, closed } = agenda;
   return {
     ...agenda,
     yourTurn: yourTurn.filter(isWanted),
+    earlier: earlier.filter(isWanted),
     overdue: overdue.filter(isWanted),
     dueToday: dueToday.filter(isWanted),
     thisWeek: thisWeek.filter(isWanted),

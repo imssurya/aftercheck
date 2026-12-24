@@ -41,7 +41,7 @@ if (shouldRun()) {
   // npx is a .cmd file on Windows, which Node can only start through a shell; the arguments are fixed.
   const windows = process.platform === "win32";
   spawnSync(windows ? "npx.cmd" : "npx", ["--yes", "${pinned}", "hook", "session-start"], {
-    stdio: ["ignore", "inherit", "ignore"],
+    stdio: ["inherit", "inherit", "ignore"],
     timeout: 25_000,
     shell: windows,
   });

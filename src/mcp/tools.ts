@@ -125,14 +125,19 @@ function agendaSection(heading: string, items: readonly AgendaItem[]): string[] 
 }
 
 function yourTurnSection(items: readonly YourTurnItem[], today: string): string[] {
-  if (items.length === 0) return [];
-  return ["Waiting for the user (left by earlier sessions, private to this machine):", ...items.map((item) => `- [${item.project}] ${item.id}: ${item.text} (${sourceText(item, today)})`)];
+  const open = items.filter((item) => !item.isEarlier);
+  const earlier = items.length - open.length;
+  return [
+    ...(open.length > 0 ? ["Waiting for the user (left by earlier sessions, private to this machine):"] : []),
+    ...open.map((item) => `- [${item.project}] ${item.id}: ${item.text} (${sourceText(item, today)})`),
+    ...(earlier > 0 ? [`(${earlier} from before the user's last chat there, probably settled: \`aftercheck next --all\` lists them.)`] : []),
+  ];
 }
 
 function agendaText(agenda: Agenda): string {
   const closed = agenda.closed.map((item) => `- [${item.project}] ${item.id}: ${item.result ?? "done"} on ${item.closed}${item.note ? `, ${item.note}` : ""}`);
   const lines = [
-    ...yourTurnSection(agenda.yourTurn, agenda.today),
+    ...yourTurnSection([...agenda.yourTurn, ...agenda.earlier], agenda.today),
     ...agendaSection("Overdue", agenda.overdue),
     ...agendaSection("Due today", agenda.dueToday),
     ...agendaSection("In the next 7 days", agenda.thisWeek),

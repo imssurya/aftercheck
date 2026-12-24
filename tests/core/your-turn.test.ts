@@ -48,6 +48,12 @@ const from = (agent: "claude" | "codex" | "gemini" | "antigravity", cwd = "/home
 
 const there = (): boolean => true;
 
+/** A Claude Code session file with one turn. */
+function sessionFile(at: string, says: string, extra: Record<string, unknown> = {}): string {
+  const line = (type: string, content: unknown): string => JSON.stringify({ type, timestamp: at, cwd: shop, message: { content }, ...extra });
+  return [line("user", "Go"), line("assistant", [{ type: "text", text: says }])].join("\n");
+}
+
 beforeEach(async () => {
   base = await tempFolder({ "home/.aftercheck/projects/x": "", "shop/readme": "" });
   env = { HOME: path.join(base, "home") };
@@ -97,6 +103,27 @@ describe("mergeTurns", () => {
   });
 });
 
+const isEarlier = (...turns: SessionTurn[]): Record<string, boolean> => Object.fromEntries(mergeTurns(turns, NOW).map((item) => [item.text, item.isEarlier]));
+const old = (): SessionTurn => turn("old", ago(2 * DAY), [...list("Pay the server bill"), { kind: "question", text: "Shall I push it?" }]);
+
+describe("a newer chat in the same project", () => {
+  it("settles what the older ones left, also when it left nothing itself", () => {
+    expect(isEarlier(old())).toEqual({ "Pay the server bill": false, "Shall I push it?": false });
+    expect(isEarlier(old(), { ...turn("new", ago(HOUR), []), startedAt: ago(DAY) })).toEqual({ "Pay the server bill": true, "Shall I push it?": true });
+  });
+
+  it("keeps what it says again", () => {
+    expect(isEarlier(old(), { ...turn("new", ago(HOUR), list("Pay the server bill")), startedAt: ago(DAY) })).toEqual({ "Pay the server bill": false, "Shall I push it?": true });
+  });
+
+  it("doesn't count when it was already open, is in another project, or a script ran it", () => {
+    const stays = { "Pay the server bill": false, "Shall I push it?": false };
+    expect(isEarlier(old(), { ...turn("open", ago(HOUR), []), startedAt: ago(3 * DAY) })).toEqual(stays);
+    expect(isEarlier(old(), { ...turn("web", ago(HOUR), [], path.join(base, "web")), startedAt: ago(DAY) })).toEqual(stays);
+    expect(isEarlier(old(), turn("script", ago(HOUR), []))).toEqual(stays);
+  });
+});
+
 describe("the list", () => {
   it("is empty without private follow-ups", async () => {
     expect(await loadYourTurn({ env: { HOME: base }, now: NOW })).toEqual([]);
@@ -137,15 +164,23 @@ describe("the list", () => {
   });
 
   it("starts with what the last two weeks' sessions left, once", async () => {
-    const line = (type: string, content: unknown, at: string): string => JSON.stringify({ type, timestamp: at, cwd: shop, message: { content } });
-    const session = (at: string, says: string): string => [line("user", "Go", at), line("assistant", [{ type: "text", text: says }], at)].join("\n");
     const folder = path.join(base, "home/.claude/projects", projectFolderName(shop));
     await mkdir(folder, { recursive: true });
-    await writeFile(path.join(folder, "s1.jsonl"), session(ago(DAY), "**Waiting on you:**\n- Pay the server bill"));
-    await writeFile(path.join(folder, "s2.jsonl"), session(ago(30 * DAY), "**Waiting on you:**\n- Old"));
+    await writeFile(path.join(folder, "s1.jsonl"), sessionFile(ago(DAY), "**Waiting on you:**\n- Pay the server bill"));
+    await writeFile(path.join(folder, "s2.jsonl"), sessionFile(ago(30 * DAY), "**Waiting on you:**\n- Old"));
     expect(await collectFromSessions(env, NOW)).toBe(1);
     expect(await load()).toEqual(["Pay the server bill"]);
     expect(await collectFromSessions(env, NOW)).toBe(0);
+  });
+
+  it("counts only what the last chat left, and scripts aren't chats", async () => {
+    const folder = path.join(base, "home/.claude/projects", projectFolderName(shop));
+    await mkdir(folder, { recursive: true });
+    await writeFile(path.join(folder, "s1.jsonl"), sessionFile(ago(3 * DAY), "**Waiting on you:**\n- Pay the server bill"));
+    await writeFile(path.join(folder, "s2.jsonl"), sessionFile(ago(2 * DAY), "Thanks, it's paid.\n\n**Waiting on you:**\n- Approve the text"));
+    await writeFile(path.join(folder, "s3.jsonl"), sessionFile(ago(DAY), "Nightly run done.", { entrypoint: "sdk-cli" }));
+    expect(await collectFromSessions(env, NOW)).toBe(1);
+    expect((await loadYourTurn({ env, now: NOW })).map((item) => [item.text, item.isEarlier])).toEqual([["Approve the text", false], ["Pay the server bill", true]]);
   });
 });
 

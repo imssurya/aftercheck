@@ -1,8 +1,9 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { z } from "zod";
 import { dueFollowups } from "../../core/actions.js";
 import { loadProjects } from "../../core/projects.js";
-import { endTurn, HOOK_FORMATS, hookOutput, isTemporary, MENTIONED_FILE, parseInput, privateHome, turnRoot, turnsMentioned } from "../../guard/stop-guard.js";
+import { endTurn, HOOK_FORMATS, hookOutput, isTemporary, parseInput, privateHome, turnRoot } from "../../guard/stop-guard.js";
 import type { HookFormat } from "../../guard/stop-guard.js";
 import { parseCommandArgs } from "../args.js";
 import { createContext, UsageError } from "../context.js";
@@ -77,8 +78,9 @@ function turnLines(items: readonly YourTurnItem[], { today, cli }: SessionStartI
   return [
     "aftercheck: earlier sessions in this project left these for the user:",
     ...items.map((item) => `- ${item.id}: ${item.text} (${sourceText(item, today)})`),
-    "Mention them in one sentence; don't start on them unless the user asks. When the user says one is done, or you can see that it is, " +
-      `take it off the list: \`${cli} done <id>\` (or close_followup). They're private: don't copy them into the repo.`,
+    "Mention them in one sentence; don't start on them unless the user asks. What the user says here is enough: as soon as they answer one, " +
+      `or you can see that it's done, take it off the list yourself: \`${cli} done <id>\` (or close_followup). Never ask them to do that. ` +
+      "They're private: don't copy them into the repo.",
   ];
 }
 
@@ -123,17 +125,40 @@ async function isFirstToday(context: CommandContext): Promise<boolean> {
   return true;
 }
 
-/** What earlier sessions left for the user here, once a day. */
-async function yourTurnHere(context: CommandContext, cwd: string): Promise<YourTurnItem[]> {
+/** Which day unpushed work was last brought up in each project, by the project's folder. */
+const MENTIONED_FILE = "last-your-turn.json";
+const mentionedSchema = z.record(z.string(), z.string());
+
+async function readMentioned(file: string): Promise<Record<string, string>> {
+  try {
+    return mentionedSchema.parse(JSON.parse(await readFile(file, "utf8")));
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * What the last chats left for the user here. Not what this one left itself, when it's opened again. Work that nobody
+ * pushed stays true for days, so that comes up once a day.
+ */
+async function yourTurnHere(context: CommandContext, { cwd, session }: SessionPlace): Promise<YourTurnItem[]> {
   const { env, now } = context.io;
   const home = privateHome(env);
   const root = turnRoot(cwd, env);
   if (!home || !root) return [];
-  const mentioned = turnsMentioned(env);
-  if (mentioned[root] === context.today) return [];
-  const items = await loadYourTurn({ env, now, root });
-  if (items.length > 0) await writeFile(path.join(home, MENTIONED_FILE), `${JSON.stringify({ ...mentioned, [root]: context.today }, null, 2)}\n`);
+  const file = path.join(home, MENTIONED_FILE);
+  const mentioned = await readMentioned(file);
+  const isNew = ({ kind, from, isEarlier }: YourTurnItem): boolean =>
+    kind === "git" ? mentioned[root] !== context.today : !isEarlier && (session === undefined || from?.session !== session);
+  const items = (await loadYourTurn({ env, now, root })).filter(isNew);
+  if (items.some(({ kind }) => kind === "git")) await writeFile(file, `${JSON.stringify({ ...mentioned, [root]: context.today }, null, 2)}\n`);
   return items;
+}
+
+/** Where a session starts, and its id when the agent says so. */
+interface SessionPlace {
+  cwd: string;
+  session?: string;
 }
 
 interface StartMessage {
@@ -160,8 +185,8 @@ export function resultsText(results: readonly PastResult[], cli: string): string
 }
 
 /** What to say at the start of a session, for the person and the agent. */
-async function startMessage(context: CommandContext, cwd: string): Promise<StartMessage | undefined> {
-  const [message, results] = await Promise.all([dueMessage(context, cwd), projectResults(context.store, context.io.env)]);
+async function startMessage(context: CommandContext, place: SessionPlace): Promise<StartMessage | undefined> {
+  const [message, results] = await Promise.all([dueMessage(context, place), projectResults(context.store, context.io.env)]);
   const learned = resultsText(results.slice(0, RESULTS), context.cli);
   if (!learned) return message;
   if (!message) return { context: learned };
@@ -169,15 +194,15 @@ async function startMessage(context: CommandContext, cwd: string): Promise<Start
 }
 
 /** What's due or waiting, for the person and (when it's in this project) the agent. */
-async function dueMessage(context: CommandContext, cwd: string): Promise<StartMessage | undefined> {
+async function dueMessage(context: CommandContext, place: SessionPlace): Promise<StartMessage | undefined> {
   const { followups, problems } = await context.load();
   const due = dueFollowups(followups, context.today).map((item) => summarize(item, context.today));
   const elsewhere = await dueElsewhere(context);
-  const yourTurn = await yourTurnHere(context, cwd);
+  const yourTurn = await yourTurnHere(context, place);
   if (due.length > 0 || yourTurn.length > 0) {
     return sessionStartMessage({ due, today: context.today, cli: context.cli, invalidFiles: problems.length, isPrivate: context.store.isPrivate, elsewhere, yourTurn });
   }
-  if (elsewhere.length === 0 || isTemporary(cwd) || !(await isFirstToday(context))) return undefined;
+  if (elsewhere.length === 0 || isTemporary(place.cwd) || !(await isFirstToday(context))) return undefined;
   return { banner: `aftercheck: due in other projects: ${elsewhereText(elsewhere)}. See them with \`${context.cli} next\`.` };
 }
 
@@ -216,8 +241,8 @@ export async function hookCommand(args: string[], io: CliIo): Promise<number> {
         "aftercheck hook session-start [--format claude|codex|gemini|antigravity|text]",
         "aftercheck hook stop [--format claude|codex|gemini|antigravity] [--verbose]",
         "",
-        "  session-start: for an agent's SessionStart hook. Says what's due and, once a day, what earlier sessions left for",
-        "    the user in this project. The agent also gets the project's 3 newest results. Prints nothing when there's nothing",
+        "  session-start: for an agent's SessionStart hook. Says what's due, and what the last chat left for the user in",
+        "    this project. The agent also gets the project's 3 newest results. Prints nothing when there's nothing",
         "    to say.",
         "    claude (default), codex, gemini: JSON with a line for the person and the details for the agent.",
         "    antigravity: JSON with the details for the agent. All but claude and text read the hook's JSON on stdin.",
@@ -249,10 +274,11 @@ export async function hookCommand(args: string[], io: CliIo): Promise<number> {
   }
   try {
     // The others may run their hooks in another folder, and say in the input which one the session is in.
-    const project = format === "claude" || format === "text" ? io.env.CLAUDE_PROJECT_DIR : parseInput(await io.readStdin()).cwd;
-    const cwd = project ?? io.cwd;
+    // Someone who tries the command in a terminal has no input to give.
+    const input = format === "text" || io.ask ? {} : parseInput(await io.readStdin());
+    const cwd = (format === "claude" || format === "text" ? io.env.CLAUDE_PROJECT_DIR : input.cwd) ?? io.cwd;
     const context = await createContext(io, { dir: values.dir, cwd });
-    const message = await startMessage(context, cwd);
+    const message = await startMessage(context, { cwd, session: input.session });
     if (!message) return 0;
     io.stdout(startOutput(message, format));
   } catch (error) {

@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { findYourTurn, keywords, readTurnFile, saveTurn, turnRoot, yourTurnDir } from "../guard/stop-guard.js";
+import { findYourTurn, isLeftBehind, keywords, readTurnFile, saveTurn, turnRoot, yourTurnDir } from "../guard/stop-guard.js";
 import type { Env, HookFormat, SessionTurn } from "../guard/stop-guard.js";
 import { readSessions } from "../scan/sessions.js";
 import type { Session } from "../scan/sessions.js";
@@ -31,6 +31,8 @@ export interface YourTurnItem {
   root: string;
   /** ISO time: when the agent said it, or how old the oldest of the work is. */
   at: string;
+  /** The user went on in a newer chat of the project, so it's probably settled. Shown only when asked for. */
+  isEarlier: boolean;
   /** The session it came from. Not for `git`. */
   from?: { agent: HookFormat; session: string; cwd: string };
 }
@@ -67,14 +69,16 @@ export function turnId(root: string, text: string): string {
 export function mergeTurns(turns: readonly SessionTurn[], now: Date): Omit<YourTurnItem, "project">[] {
   const kept: Omit<YourTurnItem, "project">[] = [];
   const isRecent = ({ at }: SessionTurn): boolean => now.getTime() - Date.parse(at) < KEEP_MS;
-  for (const { agent, session, root, cwd, at, items } of turns.filter(isRecent).toSorted((a, b) => b.at.localeCompare(a.at))) {
+  for (const turn of turns.filter(isRecent).toSorted((a, b) => b.at.localeCompare(a.at))) {
+    const { agent, session, root, cwd, at, items } = turn;
+    const isEarlier = isLeftBehind(turn, turns);
     const newer = kept.filter((item) => item.root === root);
     const isRepeat = ({ text }: { text: string }): boolean => newer.some((item) => isSameThing(item.text, text));
     const isOldList = items.some((item) => item.kind === "list" && isRepeat(item));
     for (const { kind, text } of items) {
       if (isRepeat({ text }) || (kind === "list" && isOldList)) continue;
       if (kind === "question" && now.getTime() - Date.parse(at) < QUIET_MS) continue;
-      kept.push({ id: turnId(root, text), kind, text, root, at, from: { agent, session, cwd: cwd || root } });
+      kept.push({ id: turnId(root, text), kind, text, root, at, isEarlier, from: { agent, session, cwd: cwd || root } });
     }
   }
   return kept;
@@ -93,7 +97,7 @@ export function describeGit(root: string, state: GitState | undefined, now: Date
   ].filter(Boolean);
   if (parts.length === 0) return undefined;
   const text = `${state.branch}: ${parts.join(", ")}`;
-  return { id: turnId(root, text), kind: "git", text, root, at: state.since.toISOString() };
+  return { id: turnId(root, text), kind: "git", text, root, at: state.since.toISOString(), isEarlier: false };
 }
 
 function daysAgoText(at: string, today: string): string {
@@ -206,12 +210,14 @@ export async function postponeTurnItem(id: string, due: string, options: YourTur
 
 /** What past sessions left for the user: the end of each one's last turn. `rootOf` says which project a folder belongs to. */
 export function turnsOf(sessions: readonly Session[], rootOf: (cwd: string) => string | undefined): SessionTurn[] {
-  return sessions.flatMap(({ agent, id, turns }) => {
+  return sessions.flatMap(({ agent, id, turns, isScript }) => {
     const last = turns.at(-1);
     const root = last && rootOf(last.cwd);
     if (!last || !root || !id) return [];
+    // A chat without an answer says nothing yet, also not that the user was back.
+    const startedAt = isScript || !turns.some(({ text }) => text) ? undefined : turns[0]?.at;
     const items = findYourTurn(last.text);
-    return items.length === 0 ? [] : [{ agent, session: id, root, cwd: last.cwd, at: last.at, items }];
+    return items.length === 0 && startedAt === undefined ? [] : [{ agent, session: id, root, cwd: last.cwd, at: last.at, ...(startedAt === undefined ? {} : { startedAt }), items }];
   });
 }
 
@@ -222,5 +228,5 @@ export async function collectFromSessions(env: Env, now: Date): Promise<number> 
   if (!dir || existsSync(dir)) return 0;
   const turns = turnsOf(await readSessions({ env, since }), (cwd) => turnRoot(cwd, env)).filter((turn) => Date.parse(turn.at) >= since.getTime());
   for (const turn of turns) saveTurn(env, turn);
-  return mergeTurns(turns, now).length;
+  return mergeTurns(turns, now).filter((item) => !item.isEarlier).length;
 }

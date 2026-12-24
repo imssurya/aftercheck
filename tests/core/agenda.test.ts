@@ -17,11 +17,11 @@ const check = (project: string, due: string, root = `/work/${project}`): AgendaI
   checks: [],
 });
 
-const turn = (project: string, text: string): YourTurnItem => ({ id: `turn-${text}`, kind: "list", text, project, root: `/work/${project}`, at: `${TODAY}T08:00:00Z` });
+const turn = (project: string, text: string): YourTurnItem => ({ id: `turn-${text}`, kind: "list", text, project, root: `/work/${project}`, at: `${TODAY}T08:00:00Z`, isEarlier: false });
 const result = (project: string): ClosedItem => ({ project, root: `/work/${project}`, id: "x", title: "Old", closed: "2026-12-20", result: "pass" });
 
 function agenda(parts: Partial<Agenda>): Agenda {
-  return { today: TODAY, yourTurn: [], overdue: [], dueToday: [], thisWeek: [], later: [], closed: [], problems: [], ...parts };
+  return { today: TODAY, yourTurn: [], earlier: [], overdue: [], dueToday: [], thisWeek: [], later: [], closed: [], problems: [], ...parts };
 }
 
 describe("byProject", () => {

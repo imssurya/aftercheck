@@ -98,8 +98,10 @@ interface BoardTurn extends YourTurnItem {
   reopen?: string;
 }
 
-export type BoardData = Omit<Agenda, "yourTurn" | "overdue" | "dueToday" | "thisWeek" | "later" | "problems"> & {
+export type BoardData = Omit<Agenda, "yourTurn" | "earlier" | "overdue" | "dueToday" | "thisWeek" | "later" | "problems"> & {
   yourTurn: BoardTurn[];
+  /** From before the user's last chat in that project: folded, because it was probably settled there. */
+  earlier: BoardTurn[];
   open: BoardItem[];
   /** The projects' folders, in the order to list them. */
   projects: { root: string; project: string }[];
@@ -121,9 +123,11 @@ async function boardData(options: BoardOptions): Promise<BoardData> {
   ]);
   const agenda = buildAgenda(followups, localDate(options.now()), yourTurn);
   const due = [...agenda.overdue, ...agenda.dueToday];
+  const withSource = (item: YourTurnItem): BoardTurn => ({ ...item, source: sourceText(item, agenda.today), reopen: resumeCommand(item, options.env) });
   return {
     today: agenda.today,
-    yourTurn: agenda.yourTurn.map((item) => ({ ...item, source: sourceText(item, agenda.today), reopen: resumeCommand(item, options.env) })),
+    yourTurn: agenda.yourTurn.map(withSource),
+    earlier: agenda.earlier.map(withSource),
     open: [...due, ...agenda.thisWeek, ...agenda.later].map((item) => ({ ...item, ask: askCommand(item, options.agent.command) })),
     projects: byProject(agenda).map(({ root, project }) => ({ root, project })),
     view: await readView(options.env),

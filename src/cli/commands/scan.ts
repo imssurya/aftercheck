@@ -69,17 +69,22 @@ function printFound(context: CommandContext, found: readonly DeferredCheck[], wi
   }
 }
 
-function printWaiting(context: CommandContext, { yourTurn }: ScanResult, withProject: boolean, all: boolean): void {
-  if (yourTurn.length === 0) return;
-  const shown = all ? yourTurn : yourTurn.slice(0, SHOWN);
+function printWaiting(context: CommandContext, { yourTurn, earlier }: ScanResult, withProject: boolean, all: boolean): void {
+  if (yourTurn.length + earlier.length === 0) return;
+  const shown = all ? [...yourTurn, ...earlier] : yourTurn.slice(0, SHOWN);
   context.out("");
-  context.out(context.style(`${plural(yourTurn.length, "thing")} your agents left for you in the last 14 days.`, "bold"));
+  const count = yourTurn.length > 0 ? `${plural(yourTurn.length, "thing")} your agents left for you` : "Nothing new that your agents left for you";
+  context.out(context.style(`${count}${all && earlier.length > 0 ? `, and ${earlier.length} older, probably settled` : ""}.`, "bold"));
   for (const item of shown) {
     context.out(`- ${item.at.slice(0, 10)}  ${item.text}`);
     const reopen = item.from && item.from.agent !== "antigravity" ? `${AGENTS[item.from.agent].resume} ${item.from.session}` : undefined;
     context.out(context.style(`              ${[withProject ? item.project : undefined, reopen].filter(Boolean).join(", ")}`, "dim"));
   }
-  if (shown.length < yourTurn.length) context.out(`\n${yourTurn.length - shown.length} more: add --all to see them.`);
+  const rest = [
+    shown.length < yourTurn.length ? `${yourTurn.length - shown.length} more` : undefined,
+    !all && earlier.length > 0 ? `${earlier.length} older, probably settled` : undefined,
+  ].filter(Boolean);
+  if (rest.length > 0) context.out(`\n${rest.join(", and ")}: add --all to see them.`);
   if (!privateProjects(context.io.env)) context.out(`\nTo keep this list up to date for every project: ${context.cli} init --private`);
 }
 

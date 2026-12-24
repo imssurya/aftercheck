@@ -29,6 +29,8 @@ export interface Session {
   /** What the agent's own resume command takes. */
   id: string;
   turns: Turn[];
+  /** A script ran it, so nobody was in this chat. */
+  isScript?: boolean;
 }
 
 export interface SessionOptions {
@@ -127,13 +129,16 @@ const claude: SessionSource = {
   },
   async read(file) {
     const turns: Turn[] = [];
+    let isScript = false;
     for await (const line of createInterface({ input: createReadStream(file), crlfDelay: Infinity })) {
       // Tool output is most of a transcript and never starts a turn. Quotes inside text are escaped, so this can't match prose.
       if (!/"type":\s*"(?:user|assistant)"/.test(line) || /"type":\s*"tool_result"/.test(line)) continue;
       const entry = parseLine(line);
-      if (entry) addClaudeEntry(turns, entry);
+      if (!entry) continue;
+      if (turns.length === 0) isScript = typeof entry.entrypoint === "string" && entry.entrypoint.startsWith("sdk");
+      addClaudeEntry(turns, entry);
     }
-    return { agent: "claude", id: path.basename(file, ".jsonl"), turns };
+    return { agent: "claude", id: path.basename(file, ".jsonl"), turns, isScript };
   },
 };
 
@@ -162,6 +167,7 @@ const codex: SessionSource = {
     const turns: Turn[] = [];
     let id = "";
     let cwd = "";
+    let isScript = false;
     const raw = createReadStream(file);
     const input: Readable = file.endsWith(".zst") ? raw.pipe(zlib.createZstdDecompress()) : raw;
     for await (const line of createInterface({ input, crlfDelay: Infinity })) {
@@ -171,12 +177,13 @@ const codex: SessionSource = {
       if (entry.type === "session_meta" && isRecord(entry.payload) && !id) {
         if (!isOwnCodexSession(entry.payload)) return undefined;
         id = String(entry.payload.id);
+        isScript = entry.payload.source === "exec";
       }
       const event = TURN_EVENTS.codex(entry);
       cwd = event.cwd || cwd;
       addEvent(turns, { ...event, cwd });
     }
-    return { agent: "codex", id, turns };
+    return { agent: "codex", id, turns, isScript };
   },
 };
 

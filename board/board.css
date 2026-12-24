@@ -90,7 +90,8 @@ code { font-family: ui-monospace, monospace; font-size: 0.94em; }
 
 .text { font-weight: 600; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
 .turns .date { margin: 0; padding-right: 14px; font-size: 15px; font-weight: 600; line-height: 1.2; }
-.more { margin: 2px 0 12px; }
+.more { margin: 2px 8px 12px 0; }
+.since { margin: 4px 0 10px; }
 
 .where { color: var(--faded); overflow-wrap: anywhere; }
 .where strong { color: var(--late); font-weight: 600; }

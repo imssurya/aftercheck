@@ -32,7 +32,7 @@ rule you wrote before the numbers were in decides whether it passed.
 - **Your agent can't forget.** The follow-up guard (a hook that runs at the end of a turn) notices when the agent stops at
   "keep an eye on the error rate for a few days" with nothing recorded, and has it record the follow-up first.
 - **Nothing left for you gets lost.** What agents leave for you at the end of a chat ("Waiting on you: test it on a phone")
-  goes on [one list](#your-turn), for every project, until you deal with it.
+  goes on [one list](#your-turn), for every project, until you deal with it or go on in a newer chat.
 - **It remembers what worked.** Before a similar change, your agent already knows that the last one
   [failed, and why](#it-remembers-what-worked).
 - **In the repo.** One YAML file per follow-up in `.aftercheck/`, reviewed in the PR and committed with the change.
@@ -170,7 +170,7 @@ npx aftercheck next --by-project   # the same, grouped; --project shop shows one
 ### Your turn
 
 Agents often end with things only you can do, and then the chat is closed and they're gone. With private follow-ups set
-up, the hook at the end of a turn keeps them, and `next`, the board and the next session in that project show them:
+up, the hook at the end of a turn keeps them, and `next`, the board and the next chat in that project show them:
 
 ```
 Your turn
@@ -185,9 +185,12 @@ Your turn
 - It finds a list under words like "Waiting on you", the question a chat ended on (after 30 minutes), and commits and
   changes in your projects that nobody pushed or committed for a day. Collecting it never stops the agent and uses no
   tokens.
+- **Answering in the chat is enough.** A chat keeps only its newest list, and once you go on in a newer chat of the same
+  project, what the older ones left is folded away: `next --all` and a button on the board still show it. A chat that was
+  already open doesn't count, and neither does one that a script ran (`claude -p`, `codex exec`).
 - `aftercheck done turn-257b3290` takes one off, `snooze turn-257b3290 3d` makes it a check for that day, and the last line
   of each reopens the chat. Agents take them off too, when you say one is done.
-- A session keeps only its newest list, a thing two sessions mention shows once, and everything leaves after 14 days.
+- A thing two chats mention shows once, and everything leaves after 14 days.
 - It's kept in `~/.aftercheck` with token shapes redacted, never in a repo. `AFTERCHECK_YOUR_TURN=off` turns it off.
 - `npx aftercheck scan` shows the list from your past sessions, with nothing set up.
 
@@ -423,7 +426,7 @@ Every command takes `--json` and `--dir <path to .aftercheck>`. `run` and `repor
 - `scan` reads your agents' session files on your machine, only when you run it, and prints to your terminal. It isn't
   an MCP tool. Token shapes are redacted.
 - "Your turn" keeps sentences from the end of your agents' messages in `~/.aftercheck/your-turn`, readable only by your
-  account, for 14 days. The next session in the same project reads them.
+  account, for 14 days, with when each chat started and ended. The next session in the same project reads them.
 - `record` saves evidence in the repo, so keep personal data out of it.
 
 ## Contributing

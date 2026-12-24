@@ -146,6 +146,17 @@ describe("what the board does", () => {
     expect(after.open.map(({ title }) => title)).toContain("Approve the text");
   });
 
+  it("folds what was left before the last chat in that project", async () => {
+    const root = path.join(base, "web");
+    saveTurn(env, { agent: "claude", session: "s1", root, cwd: root, at: "2026-12-22T09:00:00Z", items: [{ kind: "list", text: "Test the upload" }] });
+    saveTurn(env, { agent: "claude", session: "s2", root, cwd: root, at: "2026-12-23T09:00:00Z", startedAt: "2026-12-23T08:00:00Z", items: [] });
+    const before = await board();
+    expect(before.yourTurn).toEqual([]);
+    expect(before.earlier).toMatchObject([{ text: "Test the upload", source: "Claude, 2 days ago" }]);
+    expect((await act({ action: "turn-done", id: before.earlier[0]?.id })).status).toBe(200);
+    expect((await board()).earlier).toEqual([]);
+  });
+
   it("lists the projects in order, and remembers how the list was sorted", async () => {
     const before = await board();
     expect(before.projects.map(({ project }) => project)).toEqual(["shop", "web"]);

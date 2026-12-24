@@ -245,11 +245,23 @@ function few(name, items, drawItem) {
   return [...items.slice(0, SHOWN).map(drawItem), more];
 }
 
-function turns(name, items) {
+/** From before the last chat in that project, so probably settled there. One click away, in case it wasn't. */
+function earlierTurns(name, items) {
   if (items.length === 0) return [];
+  const key = `earlier ${name}`;
+  if (unfolded.has(key)) return [make("p", { class: "where since" }, "You've had a newer chat there since, so these may be settled:"), ...items.map(turn)];
+  return [make("button", { class: "button more", type: "button", onclick: () => {
+    unfolded.add(key);
+    draw();
+    list.querySelector(`[data-list="${CSS.escape(name)}"] .since + .check button`)?.focus();
+  } }, `${items.length} older, probably settled`)];
+}
+
+function turns(name, items, earlier) {
+  if (items.length + earlier.length === 0) return [];
   return [make("section", { class: "day turns", "data-list": name },
     make("h3", { class: "date" }, "Your turn"),
-    make("div", {}, ...few(name, items, turn)))];
+    make("div", {}, ...few(name, items, turn), ...earlierTurns(name, earlier)))];
 }
 
 function closedRow(item) {
@@ -281,12 +293,12 @@ const isToday = (item) => item.due === board.today;
 const isAhead = (item) => item.due > board.today;
 
 function drawByDay() {
-  const { open: checks, yourTurn, closed } = board;
+  const { open: checks, yourTurn, earlier, closed } = board;
   const parts = [
     ...dayRows(checks.filter(isLate)),
     make("div", { class: "today" }, `Today, ${format(board.today, { weekday: "short", day: "numeric", month: "short" })}`),
     ...dayRows(checks.filter(isToday)),
-    ...turns("all", yourTurn),
+    ...turns("all", yourTurn, earlier),
     ...dayRows(checks.filter(isAhead)),
   ];
   if (closed.length > 0) parts.push(make("h2", {}, "Lately closed"), ...closed.map(closedRow));
@@ -301,12 +313,12 @@ function projectText(checks, yourTurn) {
 }
 
 function drawProject({ root, project }) {
-  const [checks, yourTurn, closed] = [board.open, board.yourTurn, board.closed].map((items) => items.filter((item) => item.root === root));
+  const [checks, yourTurn, earlier, closed] = [board.open, board.yourTurn, board.earlier, board.closed].map((items) => items.filter((item) => item.root === root));
   return make("section", { class: "project" },
     make("h2", {}, project),
     make("p", { class: "where" }, projectText(checks, yourTurn)),
     ...dayRows(checks.filter((item) => !isAhead(item))),
-    ...turns(root, yourTurn),
+    ...turns(root, yourTurn, earlier),
     ...dayRows(checks.filter(isAhead)),
     ...(closed.length > 0 ? [make("div", { class: "results", "data-list": `closed ${root}` }, ...few(`closed ${root}`, closed, closedRow))] : []));
 }
