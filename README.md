@@ -31,6 +31,10 @@ rule you wrote before the numbers were in decides whether it passed.
   into pass or fail.
 - **Your agent can't forget.** The follow-up guard (a hook that runs at the end of a turn) notices when the agent stops at
   "keep an eye on the error rate for a few days" with nothing recorded, and has it record the follow-up first.
+- **Nothing left for you gets lost.** What agents leave for you at the end of a chat ("Waiting on you: test it on a phone")
+  goes on [one list](#your-turn), for every project, until you deal with it.
+- **It remembers what worked.** Before a similar change, your agent already knows that the last one
+  [failed, and why](#it-remembers-what-worked).
 - **In the repo.** One YAML file per follow-up in `.aftercheck/`, reviewed in the PR and committed with the change.
   Nothing lives in an account or a chat history.
 - **Works with your agents.** One `npx aftercheck init` sets up Claude Code, Codex, Gemini CLI and Antigravity with
@@ -144,7 +148,8 @@ private follow-ups once, and they work in every folder:
 
 ```sh
 npx aftercheck init --private      # creates ~/.aftercheck; nothing in it leaves your machine
-npx aftercheck next                # every project in one list: overdue, today, this week, later, recently closed
+npx aftercheck next                # every project in one list: your turn, overdue, today, this week, later, recently closed
+npx aftercheck next --by-project   # the same, grouped; --project shop shows one
 ```
 
 - A repo with its own `.aftercheck/` keeps using it, so teams and the GitHub Action work as before. Everything else goes
@@ -162,6 +167,30 @@ npx aftercheck next                # every project in one list: overdue, today, 
 - `aftercheck move --private` takes a repo's follow-ups out of it, and `move --repo` puts them back.
 - `aftercheck scan --all-projects --pick` goes through the checks your agent forgot, and records the ones you choose.
 
+### Your turn
+
+Agents often end with things only you can do, and then the chat is closed and they're gone. With private follow-ups set
+up, the hook at the end of a turn keeps them, and `next`, the board and the next session in that project show them:
+
+```
+Your turn
+- Test the photo upload on a phone.  (shop, Claude, today)
+  turn-257b3290
+  cd '/work/shop' && claude --resume 9486bb19
+- Shall I push the branch?  (notes, Codex asked yesterday)
+  turn-b22e3ed2
+  cd '/work/notes' && codex resume 0199a4c2
+```
+
+- It finds a list under words like "Waiting on you", the question a chat ended on (after 30 minutes), and commits and
+  changes in your projects that nobody pushed or committed for a day. Collecting it never stops the agent and uses no
+  tokens.
+- `aftercheck done turn-257b3290` takes one off, `snooze turn-257b3290 3d` makes it a check for that day, and the last line
+  of each reopens the chat. Agents take them off too, when you say one is done.
+- A session keeps only its newest list, a thing two sessions mention shows once, and everything leaves after 14 days.
+- It's kept in `~/.aftercheck` with token shapes redacted, never in a repo. `AFTERCHECK_YOUR_TURN=off` turns it off.
+- `npx aftercheck scan` shows the list from your past sessions, with nothing set up.
+
 ### The board and the menu bar
 
 ```sh
@@ -169,15 +198,30 @@ npx aftercheck board               # the same list as a page in your browser, wi
 npx aftercheck menubar --install   # macOS: a menu bar icon with the count, and one notification on the morning something is due
 ```
 
-![The board: one check two days late above a line marking today, two due today, and what comes later. Each has Ask Claude, Done, Later and Drop buttons.](https://raw.githubusercontent.com/imssurya/aftercheck/main/docs/board.png)
+![The board, sorted by day: a check that's due today, three things under "Your turn" with Done, Later and Open chat buttons, what comes later, and a switch to sort by project.](https://raw.githubusercontent.com/imssurya/aftercheck/main/docs/board.png)
 
 - **Ask Claude** copies a command that opens Claude in the right project and runs that check. Without Claude Code the
   button asks Codex, Gemini or Antigravity, whichever you have; `--agent codex` picks one. **Done**, **Later** and **Drop**
-  do what the commands do.
+  do what the commands do. **Open chat** copies the command that reopens the chat something came from.
+- **By day** or **By project**: it remembers which you picked.
 - The board only answers on your own machine, needs a random token that changes each time, and never runs a check or a
   command itself.
 - The menu bar app is one Swift file ([`menubar/AftercheckBar.swift`](menubar/AftercheckBar.swift)), compiled on your Mac
   with Apple's command line tools. `--uninstall` removes everything it added. Run `--install` again to update it.
+
+## It remembers what worked
+
+A closed follow-up keeps its result and a line on what was learned, and the next agent reads it:
+
+> You: Make the text on the sign-up page shorter.
+>
+> Claude: A shorter welcome text was already tried here and failed: sign-ups fell from 18.4% to 16.1%, because people want to
+> know why we ask for things. I'd keep the sentence about the phone number and shorten the rest.
+
+- A new session starts with the project's three newest results. Only the agent sees them, one line each.
+- Before a change, it looks for similar ones with the `past_results` tool, and `add_followup` names up to two.
+- `npx aftercheck results` lists them for you, and `results welcome text` finds the ones about that.
+- An agent sees only its own project's results, unless you ask for `--all-projects`.
 
 ## Working on aftercheck itself
 
@@ -291,12 +335,12 @@ can't use aftercheck, because it only reaches online servers and your follow-ups
   /plugin install aftercheck@aftercheck
   ```
 
-The SessionStart hook prints nothing when nothing is due, never fails a session, and gives a one-line
-`systemMessage` for you plus the details for the agent. `--format` picks the agent's own shape; `aftercheck hook
+The SessionStart hook prints nothing when there's nothing to say, never fails a session, and gives a one-line
+`systemMessage` for you when something is due or waiting for you, plus the details for the agent. `--format` picks the agent's own shape; `aftercheck hook
 session-start --format text` prints plain text for agents whose hooks add stdout to the context.
 
-**MCP server:** `aftercheck mcp` (stdio), with `add_followup`, `list_due`, `run_check`, `record_result` and
-`close_followup`:
+**MCP server:** `aftercheck mcp` (stdio), with `add_followup`, `list_due`, `run_check`, `record_result`,
+`close_followup` and `past_results`:
 `claude mcp add aftercheck -- npx --yes aftercheck@0 mcp`.
 
 ## With Claude Code scheduled tasks
@@ -346,7 +390,8 @@ aftercheck scan [--all-projects] [--pick]             checks your agent put off 
 aftercheck add <title> --due <when> --expect <text>   record a follow-up (add --help for all flags)
 aftercheck list [--all]                               open follow-ups, soonest first
 aftercheck due [--within <days>]                      what is due today or overdue
-aftercheck next                                       every project in one list
+aftercheck next [--by-project] [--project <name>]     every project in one list, with what's your turn
+aftercheck results [words] [--all-projects]           how earlier changes turned out, and what was learned
 aftercheck board [--port <n>] [--no-open]             the same list as a page in your browser, with buttons
 aftercheck menubar --install | --uninstall            the macOS menu bar app
 aftercheck run [id…]                                  run the checks of due (or given) follow-ups
@@ -377,6 +422,8 @@ Every command takes `--json` and `--dir <path to .aftercheck>`. `run` and `repor
 - aftercheck sends nothing anywhere except the APIs and pages your checks and notifiers name. There is no telemetry.
 - `scan` reads your agents' session files on your machine, only when you run it, and prints to your terminal. It isn't
   an MCP tool. Token shapes are redacted.
+- "Your turn" keeps sentences from the end of your agents' messages in `~/.aftercheck/your-turn`, readable only by your
+  account, for 14 days. The next session in the same project reads them.
 - `record` saves evidence in the repo, so keep personal data out of it.
 
 ## Contributing

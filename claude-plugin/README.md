@@ -7,10 +7,13 @@ GitHub, PostHog and Sentry checks can also run without an agent.
 
 ## What the plugin adds
 
-- **SessionStart hook:** in a project with a `.aftercheck/` folder, lists the follow-ups that are due (a one-line
-  message for you, the details for Claude). It does nothing in other projects.
+- **SessionStart hook:** in a project with follow-ups, lists the ones that are due (a one-line message for you, the details
+  for Claude), what earlier sessions left for you, and for Claude the project's newest results. It says nothing in other
+  projects.
 - **The follow-up guard (Stop hook):** when Claude ends a turn by deferring a check and nothing was recorded, it asks
   Claude once to record a follow-up. About 40 ms, no network. `AFTERCHECK_GUARD=off` turns it off.
+- **Your turn:** after `npx aftercheck init --private`, the same hook keeps what Claude's message leaves for you ("Waiting on
+  you: ...") in `~/.aftercheck`, never in a repo. `AFTERCHECK_YOUR_TURN=off` turns it off.
 - **MCP server:** `add_followup`, `list_due`, `run_check`, `record_result`, `close_followup`, `past_results`.
 - **Skill:** how to write a good follow-up.
 

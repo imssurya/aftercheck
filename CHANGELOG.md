@@ -5,10 +5,18 @@
 - **Private follow-ups, for every folder.** `aftercheck init --private` sets up `~/.aftercheck`: follow-ups for folders that
   aren't git repos, or whose repo shouldn't have them, kept only on your machine. A repo with its own `.aftercheck/` works
   as before. `aftercheck move --private` and `--repo` move a project's follow-ups in and out.
-- **`aftercheck next`: every project in one list**, by when it's due, with what was closed lately. In MCP: `list_due` with
-  `all_projects`.
+- **`aftercheck next`: every project in one list**, by when it's due, with what was closed lately. `--by-project` groups it,
+  and `--project <name>` shows one. In MCP: `list_due` with `all_projects`.
+- **Your turn: what agents left for you.** With private follow-ups, the end-of-turn hook keeps the list under "Waiting on
+  you" and the question a chat ended on. `next`, the board and the next session in that project show them, with work
+  that nobody pushed or committed for a day. `done`, `drop` and `snooze` take their ids, and each comes with the command
+  that reopens its chat. `scan` lists them from past sessions. `AFTERCHECK_YOUR_TURN=off` turns it off.
+- **It remembers what worked.** A new session's agent gets the project's three newest results. `past_results` (MCP) and
+  `aftercheck results [words]` look up others, `add_followup` names similar ones, and closing a follow-up asks for pass or
+  fail and what was learned.
 - **`aftercheck board`**: that list as a local page, with buttons to close, move or drop a check, or to copy the command that
-  has Claude run it. It answers only on your machine, needs a random token, and never runs a check itself.
+  has Claude run it. It sorts by day or by project. It answers only on your machine, needs a random token, and never runs
+  a check itself.
 - **`aftercheck menubar --install`** (macOS): how many checks are due in the menu bar, the board in a panel, and one
   notification on the morning something is due. Compiled on your Mac from one Swift file.
 - **Codex, Gemini CLI and Antigravity get the hooks too** ([#15](https://github.com/imssurya/aftercheck/issues/15)): what's
@@ -31,7 +39,8 @@
 - **Worktrees see their main checkout's follow-ups.**
 - **Due in another project?** With the private store, session start also names the other projects with something due, once a
   day. `run`, `done`, `snooze` and `record` find a follow-up by its id from any folder.
-- **The guard stays quiet when the agent scheduled its own return** (a wake-up, a cron job or a monitor).
+- **The guard stays quiet when the agent scheduled its own return** (a wake-up, a cron job or a monitor), and when a check
+  about the same thing is already recorded for the day the message names.
 - **`scan` and the guard match far more accurately.** A date must still be to come ("live since 18 December" no longer
   counts), "check" and "review" as nouns count only when they're scheduled, and "I'll record it" has to be about a check.
   A sentence that names a day now counts as certain. In the author's own sessions, about 8 in 10 results are now real
