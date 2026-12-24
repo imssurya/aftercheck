@@ -4,7 +4,7 @@ import path from "node:path";
 import { claudeProgram } from "../../board/ask.js";
 import { privateHome, privateProjects } from "../../guard/stop-guard.js";
 import { installedPlugins, pluginRemovalCommands } from "../../setup/connect.js";
-import { applySetup, planUserRemoval } from "../../setup/setup.js";
+import { applyUserSetup, planUserRemoval } from "../../setup/setup.js";
 import { parseCommandArgs } from "../args.js";
 import { createContext, relativePath, UsageError } from "../context.js";
 import type { CliIo, CommandContext } from "../context.js";
@@ -93,7 +93,7 @@ export async function removeCommand(args: string[], io: CliIo): Promise<number> 
     problems.push(`The claude program wasn't found, so type this in Claude Code: ${plugins.map((id) => `/plugin uninstall ${id}`).join("  and  ")}`);
   }
   if (!dryRun) {
-    await applySetup("", { changes });
+    for (const { agent, message } of await applyUserSetup({ changes })) problems.push(`${agent.name}: ${message}`);
     for (const command of claude ? commands : []) {
       const { ok, stdout, stderr } = io.run(claude ?? "claude", command);
       if (!ok) problems.push(`claude ${command.join(" ")}: ${(stderr.trim() || stdout.trim()).split("\n").at(-1) ?? ""}`);

@@ -170,6 +170,10 @@ describe("the end of a turn", () => {
     const run = async (entrypoint: string): Promise<boolean> => end(says, { transcript: await chat({ type: "user", entrypoint, timestamp: "2026-12-20T10:00:00.000Z", message: { content: "Go" } }) });
     expect(await run("cli")).toBe(true);
     expect(await run("sdk-cli")).toBe(false);
+    // Claude Code says who started it after the message, which can be a whole file.
+    const long = await chat({ type: "user", message: { content: "x".repeat(900_000) }, entrypoint: "sdk-cli", timestamp: "2026-12-20T10:00:00.000Z" }, { type: "assistant" });
+    expect(end(says, { transcript: long, session: "long" })).toBe(false);
+    expect((await saved())["claude-long.json"]).toBeUndefined();
     await mkdir(path.join(base, "shop/.aftercheck"));
     expect(await run("sdk-cli")).toBe(true);
   });
@@ -181,6 +185,17 @@ describe("the end of a turn", () => {
       { type: "user", message: { content: "Go" }, ...at },
       { type: "assistant", message: { content: [call] }, ...at },
       { type: "user", isMeta: true, message: { content: [{ type: "text", text: "Base directory for this skill: /x" }] }, ...at },
+    );
+    expect(end("Keep an eye on the error rate for a few days.", { transcript })).toBe(false);
+  });
+
+  it("sees that a check was recorded before Claude Code made room in the chat", async () => {
+    const at = { timestamp: "2026-12-20T10:00:00.000Z" };
+    const call = { type: "tool_use", name: "mcp__aftercheck__add_followup", input: {} };
+    const transcript = await chat(
+      { type: "user", message: { content: "Go" }, ...at },
+      { type: "assistant", message: { content: [call] }, ...at },
+      { type: "user", isCompactSummary: true, message: { content: "This session is being continued from a previous conversation." }, ...at },
     );
     expect(end("Keep an eye on the error rate for a few days.", { transcript })).toBe(false);
   });

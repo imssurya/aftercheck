@@ -1,15 +1,15 @@
 /** `npx aftercheck`: the list, and the first time an offer to keep it up to date. */
 import { addDays } from "../../core/dates.js";
-import { errorMessage } from "../../core/redact.js";
 import { packageVersion } from "../../core/version.js";
 import { recordPrivately } from "../../core/your-turn.js";
 import { claudeProgram } from "../../board/ask.js";
 import { privateHome, privateProjects } from "../../guard/stop-guard.js";
 import { daysAgo, scan } from "../../scan/scan.js";
 import type { LeftItem } from "../../scan/scan.js";
+import { AGENTS } from "../../setup/agents.js";
 import type { AgentSetup } from "../../setup/agents.js";
 import { agentsHere, connectionOf, pluginCommands, releaseOf } from "../../setup/connect.js";
-import { applySetup, planUserSetup } from "../../setup/setup.js";
+import { applyUserSetup, planUserSetup } from "../../setup/setup.js";
 import type { UserPlan } from "../../setup/setup.js";
 import { parseCommandArgs } from "../args.js";
 import { createContext, hookCommandLine, relativePath, UsageError } from "../context.js";
@@ -53,9 +53,13 @@ async function planStart(context: CommandContext, agents: AgentSetup[]): Promise
   return { agents, files, claude: claude ? pluginCommands(marketplace, connectionOf(claude, context.io.env)) : [] };
 }
 
-/** The agents that don't have this aftercheck yet, or have one from before it. */
+/** The agents that don't have this aftercheck yet, or have one from before it: also one we don't offer it to by ourselves. */
 function unconnected(env: CliIo["env"]): AgentSetup[] {
-  return agentsHere(env).filter((agent) => connectionOf(agent, env) !== "connected");
+  const here = agentsHere(env);
+  return AGENTS.filter((agent) => {
+    const connection = connectionOf(agent, env);
+    return connection === "older" || (connection === "missing" && here.includes(agent));
+  });
 }
 
 function printPlan(context: CommandContext, plan: StartPlan): void {
@@ -99,9 +103,9 @@ async function setUp(context: CommandContext, plan: StartPlan, waiting: readonly
   const recorded = await recordChecks(waiting, context);
   if (plan.claude.length > 0) context.out("\nAdding it to Claude Code…");
   const problem = plan.claude.length > 0 ? addToClaude(context, plan.claude) : undefined;
-  const others = plan.files.problems.map(({ agent, message }) => `${agent.name} isn't connected yet: ${message}`);
-  await applySetup(home, plan.files).catch((error: unknown) => others.push(`A settings file couldn't be changed: ${errorMessage(error)}`));
-  const added = plan.agents.filter((agent) => (agent.id === "claude" ? problem === undefined : connectionOf(agent, env) === "connected"));
+  const failed = [...plan.files.problems, ...(await applyUserSetup(plan.files))];
+  const others = failed.map(({ agent, message }) => `${agent.name} isn't connected yet: ${message}`);
+  const added = plan.agents.filter((agent) => !failed.some((item) => item.agent === agent) && (agent.id === "claude" ? problem === undefined : connectionOf(agent, env) === "connected"));
   context.out(`\n${context.style("Done.", "green")} ${added.length > 0 ? `aftercheck is now in ${namesOf(added)}.` : `Your list is in ${relativePath(context, home)}.`}`);
   if (recorded > 0) context.out(`- The check${recorded === 1 ? "" : "s"} above ${recorded === 1 ? "has its" : "have their"} day now, and you'll hear about ${recorded === 1 ? "it" : "them"} then.`);
   if (added.length > 0) context.out("- Your next chat tells you what's waiting in that project. Chats that are open now don't have it yet.");

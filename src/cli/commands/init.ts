@@ -7,7 +7,7 @@ import { homeOf, placeOf, privateHome, privateProjects } from "../../guard/stop-
 import { AGENTS, detectAgents, getAgent } from "../../setup/agents.js";
 import type { AgentId, AgentSetup } from "../../setup/agents.js";
 import { agentsHere, connectionOf, releaseOf } from "../../setup/connect.js";
-import { applySetup, planSetup, planUserSetup } from "../../setup/setup.js";
+import { applySetup, applyUserSetup, planSetup, planUserSetup } from "../../setup/setup.js";
 import type { CommonOptions, PlannedChange } from "../../setup/setup.js";
 import { parseCommandArgs } from "../args.js";
 import { createContext, relativePath, UsageError } from "../context.js";
@@ -124,7 +124,7 @@ async function initPrivate(context: CommandContext, agents: readonly AgentId[], 
   let waiting = 0;
   if (!dryRun) {
     ({ home, created, waiting } = await turnOnPrivate(env, context.io.now));
-    await applySetup(home, plan);
+    plan.problems.push(...(await applyUserSetup(plan)));
   }
   if (context.json) {
     const problems = plan.problems.map(({ agent, message }) => ({ agent: agent.id, message }));

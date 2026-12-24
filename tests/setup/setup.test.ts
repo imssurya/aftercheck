@@ -1,11 +1,11 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { AGENTS, detectAgents } from "../../src/setup/agents.js";
 import type { AgentId } from "../../src/setup/agents.js";
 import { applySetup, planSetup, planUserSetup } from "../../src/setup/setup.js";
 import type { SetupOptions } from "../../src/setup/setup.js";
-import { mergeHooks, mergeJsonServer, mergeSnippet, mergeTomlServer, SetupError } from "../../src/setup/writers.js";
+import { mergeHooks, mergeJsonServer, mergeSnippet, mergeTomlServer, removeTomlServer, SetupError } from "../../src/setup/writers.js";
 import { tempFolder, tempRepo } from "../helpers/temp.js";
 
 const SNIPPET = "<!-- aftercheck:start -->\n## Follow-ups\n<!-- aftercheck:end -->\n";
@@ -238,6 +238,34 @@ describe("writers", () => {
     const options = { file: "config.toml", name: "aftercheck", command: "npx", args: [] };
     expect(() => mergeTomlServer('mcp_servers = { fs = { command = "x" } }\n', options)).toThrow("on one line");
     expect(mergeTomlServer('[tools]\naftercheck = true\n[mcp_servers]\n[mcp_servers.db]\ncommand = "db"\n', options).changed).toBe(true);
+  });
+
+  it.each([
+    '[mcp_servers."aftercheck"]\ncommand = "npx"\n\n[mcp_servers."aftercheck".env]\nA = "1"\n',
+    '[ mcp_servers . aftercheck ]\ncommand = "npx"\n[ mcp_servers . aftercheck . env ]\nA = "1"\n',
+    '[mcp_servers.aftercheck] # ours\r\ncommand = "npx"\r\n\n[mcp_servers.db]\ncommand = "db"\n\n[mcp_servers.aftercheck.env]\nA = "1"\n',
+  ])("removeTomlServer takes out all of it: %j", (existing) => {
+    expect(removeTomlServer(existing, "aftercheck") ?? "").toBe(existing.includes("db") ? '[mcp_servers.db]\ncommand = "db"\n' : "");
+  });
+
+  it("a file with both kinds of line endings keeps them", async () => {
+    const mixed = "# Rules\nOne.\r\nTwo.\n";
+    const plan = await planSetup(await tempRepo({ "AGENTS.md": mixed }), { ...OPTIONS, agents: ["codex"] });
+    expect(plan.changes.find(({ file }) => file === "AGENTS.md")?.text?.startsWith(mixed)).toBe(true);
+  });
+
+  it("moves a repo on from a beta, in every file that names it", async () => {
+    const files = { ".github/workflows/ci.yml": "", ".claude/settings.json": "{}", ".codex/config.toml": "", ".gemini/settings.json": "{}", ".agents/x": "" };
+    const root = await tempRepo(files);
+    const beta = { ...OPTIONS, cli: "npx --yes aftercheck@0.5.0-beta.1", workflowTemplate: "run: npx --yes aftercheck@0.5.0-beta.1 report\n", workflow: "auto" as const };
+    const release = { ...beta, cli: "npx --yes aftercheck@0", workflowTemplate: "run: npx --yes aftercheck@0 report\n" };
+    await applySetup(root, await planSetup(root, beta));
+    await applySetup(root, await planSetup(root, release));
+    const all = (await readdir(root, { recursive: true, withFileTypes: true })).filter((item) => item.isFile());
+    const texts = await Promise.all(all.map((item) => readFile(path.join(item.parentPath, item.name), "utf8")));
+    expect(texts.filter((text) => text.includes("aftercheck@0 ") || text.includes('aftercheck@0"')).length).toBeGreaterThan(5);
+    expect(texts.filter((text) => text.includes("-beta."))).toEqual([]);
+    expect((await planSetup(root, release)).changes.filter(({ action }) => action !== "unchanged")).toEqual([]);
   });
 
   it("mergeSnippet replaces only a whole block, and mergeHooks reads a file that starts with a byte order mark", () => {

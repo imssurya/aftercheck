@@ -173,6 +173,16 @@ describe("the list", () => {
     expect(await collectFromSessions(env, NOW)).toBe(0);
   });
 
+  it("clears up what a hook left when it was stopped halfway", async () => {
+    saveTurn(env, turn("a", ago(DAY), list("Pay the server bill")));
+    const folder = path.join(base, "home/.aftercheck/your-turn");
+    for (const name of ["claude-a.json.12", "claude-b.json.34"]) await writeFile(path.join(folder, name), "{");
+    const before = new Date(Date.now() - 2 * HOUR);
+    await utimes(path.join(folder, "claude-a.json.12"), before, before);
+    await loadYourTurn({ env, now: NOW });
+    expect((await readdir(folder)).filter((name) => /\d$/.test(name))).toEqual(["claude-b.json.34"]);
+  });
+
   it("counts only what the last chat left, and scripts aren't chats", async () => {
     const folder = path.join(base, "home/.claude/projects", projectFolderName(shop));
     await mkdir(folder, { recursive: true });

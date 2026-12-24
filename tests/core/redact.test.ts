@@ -22,6 +22,11 @@ describe("redact", () => {
     ["use password='two words' there", "use password=[redacted] there"],
     ["whsec_abcdefghijkl1234 and hf_abcdefghijkl1234", "[redacted] and [redacted]"],
     ["post to https://hooks.slack.com/services/T0/B0/xyz now", "post to [redacted] now"],
+    ["Check that ENCRYPTION_KEY=0f9e8d7c6b5a works", "Check that ENCRYPTION_KEY=[redacted] works"],
+    ['STRIPE_KEY="abc123def456" and /x?key=abc123def456&page=2', 'STRIPE_KEY="[redacted]" and /x?key=[redacted]&page=2'],
+    ["PGPASSWORD=hunter2secret and accessToken=abcd1234efgh", "PGPASSWORD=[redacted] and accessToken=[redacted]"],
+    ["Open /x?password=hunter2secret&page=2", "Open /x?password=[redacted]&page=2"],
+    ["DB_PASSWORD=Tr0ub4dor&3xyz is old", "DB_PASSWORD=[redacted] is old"],
     ["-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY----- end", "[redacted] end"],
   ])("removes token shapes: %s", (input, output) => {
     expect(redact(input)).toBe(output);
@@ -33,8 +38,17 @@ describe("redact", () => {
     "Decide whether the npm-publish-workflow file goes in",
     "Open http://localhost:3000/a@b and set max_tokens=128000",
     "Pick a password for the new account",
+    "Try hf_hub_download and hf-transformers-cache on a phone",
+    "Set require_password=true and use_auth_token=False, or token = required",
+    "Test that token == expected and sort_key=created",
   ])("leaves ordinary words alone: %s", (text) => {
     expect(redact(text)).toBe(text);
+  });
+
+  it("stays fast on a very long line", () => {
+    const start = performance.now();
+    for (const part of ["key=", "a-", "a.", "x://", "token ", "password=", "?a", "secret = ", "-----BEGIN PRIVATE KEY-----"]) redact(part.repeat(200_000 / part.length));
+    expect(performance.now() - start).toBeLessThan(3000);
   });
 
   it("formats unknown errors", () => {

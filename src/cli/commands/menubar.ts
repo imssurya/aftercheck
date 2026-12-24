@@ -10,6 +10,7 @@ import { parseCommandArgs } from "../args.js";
 import { createContext, relativePath, UsageError } from "../context.js";
 import type { CliIo, CommandContext } from "../context.js";
 import { parseAskAgent } from "./board.js";
+import { packageFile } from "./init.js";
 
 const USAGE = `aftercheck menubar --install [--no-login] [--agent <name>] | --uninstall
 
@@ -148,7 +149,9 @@ async function buildApp(context: CommandContext, app: string, agent: string | un
   const config = { node: await stableNodePath(process.execPath, context.io.env.PATH), home: home && path.resolve(home), agent };
   await writeFile(path.join(resources, "config.json"), JSON.stringify(config)); // Leaves out what isn't set.
   await copyPackage(path.join(resources, "aftercheck"));
-  mustRun("Compiling the app", "xcrun", ["swiftc", "-O", "-swift-version", "5", "-parse-as-library", path.join(menubar, "AftercheckBar.swift"), "-o", executable]);
+  const source = path.join(path.dirname(app), "AftercheckBar.swift");
+  await writeFile(source, await packageFile("menubar/AftercheckBar.swift"));
+  mustRun("Compiling the app", "xcrun", ["swiftc", "-O", "-swift-version", "5", "-parse-as-library", source, "-o", executable]);
   // Signed for this Mac only. macOS wants a signature before an app may send notifications.
   mustRun("Signing the app", "codesign", ["--force", "--sign", "-", app]);
 }

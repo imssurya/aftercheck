@@ -161,15 +161,17 @@ describe("npx aftercheck", () => {
     ]);
   });
 
-  it("offers to move the settings on from another beta", async () => {
-    const { home, cli } = await homeWith({ [NOTE]: installed("aftercheck@aftercheck"), ".codex/config.toml": "" });
+  it("offers to move the settings on from another beta, also in Gemini CLI, which it doesn't offer by itself", async () => {
+    const { home, cli } = await homeWith({ [NOTE]: installed("aftercheck@aftercheck"), ".codex/config.toml": "", ".gemini/settings.json": "{}" });
     await cli(["--yes"]);
+    expect(await readFile(path.join(home, ".gemini/settings.json"), "utf8")).toBe("{}");
+    await cli(["init", "--private", "--agents", "gemini"]);
     const pin = releaseOf(packageVersion()).cli.split(" ").at(-1) ?? "";
-    const files = [".codex/hooks.json", ".codex/config.toml"].map((file) => path.join(home, file));
+    const files = [".codex/hooks.json", ".codex/config.toml", ".gemini/settings.json"].map((file) => path.join(home, file));
     const before = await Promise.all(files.map((file) => readFile(file, "utf8")));
     await Promise.all(files.map((file, index) => writeFile(file, (before[index] ?? "").replaceAll(pin, "aftercheck@0.5.0-beta.0"))));
-    expect((await cli([])).stdout).toContain("Codex has an older aftercheck. To update it: npx aftercheck --yes");
-    expect((await cli(["--yes"])).stdout).toContain("aftercheck is now in Codex.");
+    expect((await cli([])).stdout).toContain("Codex and Gemini CLI have an older aftercheck. To update it: npx aftercheck --yes");
+    expect((await cli(["--yes"])).stdout).toContain("aftercheck is now in Codex and Gemini CLI.");
     expect(await Promise.all(files.map((file) => readFile(file, "utf8")))).toEqual(before);
   });
 
@@ -192,6 +194,29 @@ describe("npx aftercheck", () => {
     expect(run.stdout).toMatch(/Codex isn't connected yet: .*hooks\.json is not valid JSON/);
     expect(await readdir(path.join(home, ".codex"))).toEqual(["hooks.json"]);
     expect((await cli([])).stdout).toContain("Not in Codex yet.");
+  });
+
+  it("a settings file that can't be written doesn't hold up the other agents, in setup and in removal", async () => {
+    const { home, cli } = await homeWith({ ".codex/config.toml": 'model = "o5"\n', ".gemini/config/x": "" });
+    const config = path.join(home, ".codex/config.toml");
+    await chmod(config, 0o444);
+    const run = await cli(["--yes"]);
+    expect(run.code).toBe(1);
+    expect(run.stdout).toContain("aftercheck is now in Claude Code and Antigravity CLI.");
+    expect(run.stdout).toMatch(/Codex isn't connected yet: A settings file couldn't be changed: .*config\.toml/);
+    expect(await readdir(path.join(home, ".codex"))).toEqual(["config.toml"]);
+
+    await chmod(config, 0o644);
+    await cli(["--yes"]);
+    await chmod(config, 0o444);
+    const removal = await cli(["remove"]);
+    expect(removal.code).toBe(1);
+    expect(removal.stdout).toMatch(/Codex: A settings file couldn't be changed: .*config\.toml/);
+    expect(await readdir(path.join(home, ".gemini/config"))).toEqual(["x"]);
+    await chmod(config, 0o644);
+    expect((await cli(["remove"])).code).toBe(0);
+    expect(await readFile(config, "utf8")).toBe('model = "o5"\n');
+    expect(await readdir(path.join(home, ".codex"))).toEqual(["config.toml"]);
   });
 
   it("wants --yes or --json, not both", async () => {

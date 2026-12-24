@@ -173,6 +173,10 @@ describe("aftercheck scan", () => {
   it("hides tokens, and says so when there is nothing to read", async () => {
     const found = await scanWith({ [`${HERE}/s1`]: transcript({ day: "2026-12-20", says: "Keep an eye on the ghp_abcdefghijklmnopqrstuv token." }) });
     expect(found.stdout).toContain("Keep an eye on the [redacted] token");
+    const long = `Check on 4 January that ${"the new list of orders for the shop ".repeat(4)}opens postgres://admin:hunter2secretlongpassword@db.example.com/app quickly.`;
+    const cut = await scanWith({ [`${HERE}/s1`]: transcript({ day: "2026-12-20", says: long }) });
+    expect(cut.stdout).toContain("postgres://admin:[redacted]@");
+    expect(cut.stdout).not.toContain("hunter2");
     expect((await scanWith({})).stdout).toContain("No Claude Code, Codex or Gemini CLI chats in this project in the last 14 days.");
     expect((await scanWith({}, ["--days", "0"])).code).toBe(2);
   });
@@ -198,6 +202,8 @@ describe("aftercheck scan", () => {
       line({ type: "user", message: { content: "<local-command-stdout>Set model to Opus</local-command-stdout>" } }),
     ].join("\n");
     expect(texts(JSON.parse((await scanWith({ [`${HERE}/s1`]: chat }, ["--json"])).stdout).waiting)).toEqual(["Test the upload on a phone"]);
+    const summary = line({ type: "user", isCompactSummary: true, message: { content: "This session is being continued from a previous conversation." } });
+    expect(texts(JSON.parse((await scanWith({ [`${HERE}/s1`]: `${chat}\n${summary}` }, ["--json"])).stdout).waiting)).toEqual(["Test the upload on a phone"]);
     // Claude does answer a command someone wrote. What it said before that still counts.
     const own = [
       transcript({ day: "2026-12-22", says: "Merged. Check the prices on 4 January." }),

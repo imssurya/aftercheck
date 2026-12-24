@@ -5,6 +5,7 @@
 import { existsSync } from "node:fs";
 import { lstat, mkdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { errorMessage } from "../core/redact.js";
 import { inThisVersion } from "../core/version.js";
 import type { Env } from "../guard/stop-guard.js";
 import { AGENTS, detectAgents } from "./agents.js";
@@ -64,6 +65,8 @@ export interface PlannedChange {
   action: "create" | "update" | "unchanged" | "skip" | "delete";
   /** The new content, when something will be written. */
   text?: string;
+  /** Whose own settings it's in. */
+  agent?: AgentSetup;
 }
 
 export interface SetupPlan {
@@ -96,9 +99,9 @@ async function readIfExists(file: string): Promise<string | undefined> {
   }
 }
 
-/** Edits work on "\n". A file with Windows line endings gets its own back. */
+/** Edits work on "\n". A file with Windows line endings gets its own back. One that has both kinds stays as it is. */
 function lineEndingsOf(existing: string | undefined): { plain: string | undefined; back: (text: string) => string } {
-  if (!existing?.includes("\r\n")) return { plain: existing, back: (text) => text };
+  if (!existing?.includes("\r\n") || /(?:^|[^\r])\n/.test(existing)) return { plain: existing, back: (text) => text };
   return { plain: existing.replaceAll("\r\n", "\n"), back: (text) => text.replaceAll("\n", "\r\n") };
 }
 
@@ -118,10 +121,11 @@ class Changes {
   constructor(readonly root: string) {}
 
   /** Plans everything for one agent, or nothing: its settings file may be one we can't change. Returns why. */
-  async attempt(plan: () => Promise<void>): Promise<string | undefined> {
+  async attempt(agent: AgentSetup, plan: () => Promise<void>): Promise<string | undefined> {
     const before = { list: [...this.list], planned: new Map(this.#planned) };
     try {
       await plan();
+      this.list = this.list.map((item, index) => (index < before.list.length ? item : { ...item, agent }));
       return undefined;
     } catch (error) {
       if (!(error instanceof SetupError)) throw error;
@@ -151,13 +155,20 @@ class Changes {
 
   /** Changes a file that's there. What `edit` gives back is the new content, or nothing to delete the file. */
   async remove(file: string, what: string, edit: (existing: string) => string | undefined): Promise<void> {
-    const { plain, back } = lineEndingsOf(await this.#read(file));
+    const target = path.resolve(this.root, file);
+    const { plain, back } = lineEndingsOf(await this.#read(target));
     if (plain === undefined) return;
     const edited = edit(plain);
     if (edited === plain) return;
     const text = edited === undefined ? undefined : back(edited);
-    this.#planned.set(file, text);
+    this.#planned.set(target, text);
     this.list.push(text === undefined ? { file, what, action: "delete" } : { file, what, action: "update", text });
+  }
+
+  /** Puts the version we're running in the place of a beta's name. */
+  async replaceBeta(file: string, cli: string): Promise<void> {
+    const pin = cli.split(/\s+/).find((word) => word.startsWith("aftercheck@"));
+    if (pin !== undefined) await this.remove(file, "another beta's name", (existing) => existing.replace(BETA_PIN, pin));
   }
 
   skip(file: string, what: string): void {
@@ -253,6 +264,7 @@ export async function planSetup(root: string, options: SetupOptions): Promise<Se
     const isClaude = agent.id === "claude";
     const file = isClaude && options.local ? ".claude/settings.local.json" : agent.hooks.file;
     if (options.hooks) {
+      await changes.replaceBeta(file, options.cli);
       const hooks = isClaude ? claudeHooks(options, agent.hooks) : projectHooks(agent, agent.hooks, options.cli);
       await changes.addHooks(file, agent, agent.hooks, hooks, options.guardScript);
     } else {
@@ -265,6 +277,7 @@ export async function planSetup(root: string, options: SetupOptions): Promise<Se
     for (const agent of agents) {
       if (seen.has(agent.mcp.file)) continue;
       seen.add(agent.mcp.file);
+      await changes.replaceBeta(agent.mcp.file, options.cli);
       await changes.addMcp(agent.mcp.file, agent.mcp, agent, options.cli);
     }
   }
@@ -272,6 +285,7 @@ export async function planSetup(root: string, options: SetupOptions): Promise<Se
   const workflowFile = ".github/workflows/aftercheck.yml";
   const usesActions = existsSync(path.join(root, ".github", "workflows"));
   if (options.workflow === "always" || (options.workflow === "auto" && usesActions)) {
+    await changes.replaceBeta(workflowFile, options.cli);
     await changes.add(workflowFile, "daily run that opens an issue per due follow-up", keep(options.workflowTemplate));
   } else {
     const why = options.workflow === "never" ? "--no-workflow" : "the repo has no .github/workflows/; add it with --workflow";
@@ -301,18 +315,15 @@ export async function planUserSetup(agents: readonly AgentSetup[], options: Comm
   const changes = new Changes("");
   const notes: string[] = [];
   const problems: SetupProblem[] = [];
-  const pin = options.cli.split(/\s+/).find((word) => word.startsWith("aftercheck@"));
   for (const agent of agents) {
     const { user, hooks } = agent;
     if (!user || !hooks) continue;
     const folder = user.folder(env);
     if (!folder) throw new SetupError("Your home folder isn't set (HOME).");
-    const message = await changes.attempt(async () => {
+    const message = await changes.attempt(agent, async () => {
       const file = path.resolve(folder, user.hooks);
       const mcpFile = path.resolve(folder, user.mcp.file);
-      for (const target of pin === undefined ? [] : new Set([mcpFile, file])) {
-        await changes.remove(target, `another beta's name (${agent.name})`, (existing) => existing.replace(BETA_PIN, pin ?? ""));
-      }
+      for (const target of new Set([mcpFile, file])) await changes.replaceBeta(target, options.cli);
       // The hooks last: they're what says that an agent is set up.
       if (options.mcp) await changes.addMcp(mcpFile, user.mcp, agent, options.cli);
       if (options.hooks) await changes.addHooks(file, agent, hooks, userHooks(agent, hooks, guardFile(file), options.cli), options.guardScript);
@@ -335,7 +346,7 @@ export async function planUserRemoval(env: Env): Promise<Omit<UserPlan, "notes">
     const hooksFile = path.resolve(folder, user.hooks);
     const mcpFile = path.resolve(folder, user.mcp.file);
     const { mcp } = user;
-    const message = await changes.attempt(async () => {
+    const message = await changes.attempt(agent, async () => {
       await changes.remove(hooksFile, `hooks (${name})`, (existing) =>
         hooks.shape === "named" ? removeNamedHooks(existing, "aftercheck", hooksFile) : removeHooks(existing, GUARD_NAME, hooksFile),
       );
@@ -369,4 +380,17 @@ export async function applySetup(root: string, plan: { changes: readonly Planned
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, item.text);
   }
+}
+
+/** Writes what's planned for each agent's own settings. One that can't be written doesn't hold up the others. */
+export async function applyUserSetup(plan: { changes: readonly PlannedChange[] }): Promise<SetupProblem[]> {
+  const problems: SetupProblem[] = [];
+  for (const agent of new Set(plan.changes.flatMap((item) => item.agent ?? []))) {
+    try {
+      await applySetup("", { changes: plan.changes.filter((item) => item.agent === agent) });
+    } catch (error) {
+      problems.push({ agent, message: `A settings file couldn't be changed: ${errorMessage(error)}` });
+    }
+  }
+  return problems;
 }

@@ -278,8 +278,9 @@ function defersCheck(raw: string, now: Date): boolean {
 /** The first sentence that defers a check to later, if the message doesn't already record it. `now` is when it was said. */
 export function findDeferredCheck(text: string, now: Date): string | undefined {
   if (saysRecorded(text)) return undefined;
-  const hit = sentencesOf(text).find((sentence) => defersCheck(sentence, now));
-  if (!hit) return undefined;
+  const found = sentencesOf(text).find((sentence) => defersCheck(sentence, now));
+  if (!found) return undefined;
+  const hit = redact(found); // Before the cut, which could leave half a key that nothing recognises.
   return hit.length > MAX_QUOTE ? `${hit.slice(0, MAX_QUOTE - 1)}…` : hit;
 }
 
@@ -307,6 +308,7 @@ export function blocksOf(entry: Json): Json[] {
 /** A user entry that starts a turn: a prompt, not a tool result. */
 export function isPrompt(entry: Json): boolean {
   if (entry.type !== "user" || entry.isSidechain === true) return false;
+  if (entry.isCompactSummary === true) return false; // Claude Code's own summary of the chat so far.
   if (typeof contentOf(entry) === "string") return true;
   const blocks = blocksOf(entry);
   return blocks.length > 0 && blocks.every((block) => block.type === "text");
@@ -829,7 +831,7 @@ export function readable(text: string): string {
 /** The part of a list item that says what to do: its first sentence, with the next ones while it stays short, up to what it asks. */
 function gist(item: string): string {
   let text = "";
-  for (const sentence of sentencesOf(readable(item))) {
+  for (const sentence of sentencesOf(redact(readable(item)))) {
     const longer = text ? `${text} ${sentence}` : sentence;
     if (text && longer.length > (sentence.endsWith("?") ? MAX_ITEM : GIST)) break;
     text = longer;
@@ -896,7 +898,8 @@ const TOKEN_PATTERNS: readonly RegExp[] = [
   /\bgithub_pat_[A-Za-z0-9_]{16,}/g,
   /\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g, // OpenAI, Anthropic, Stripe
   /\bnpm_[A-Za-z0-9]{20,}/g, // "npm-publish-workflow" is a file.
-  /\b(?:sbp|sb_secret|sb_publishable|glpat|xox[abeprs]|xapp|whsec|hf|dop_v1)[-_][A-Za-z0-9_-]{10,}/g, // Supabase, GitLab, Slack, Stripe, Hugging Face, DigitalOcean
+  /\b(?:sbp|sb_secret|sb_publishable|glpat|xox[abeprs]|xapp|whsec|dop_v1)[-_][A-Za-z0-9_-]{10,}/g, // Supabase, GitLab, Slack, Stripe, DigitalOcean
+  /\bhf_[A-Za-z0-9]{16,}/g, // Hugging Face. "hf_hub_download" is a function.
   /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g, // SendGrid
   /\bhttps:\/\/hooks\.slack\.com\/[\w/-]+/g,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
@@ -905,11 +908,20 @@ const TOKEN_PATTERNS: readonly RegExp[] = [
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?/g, // JSON web tokens
 ];
 
+/** `NAME=value` for names that end like this. Settings such as "require_password=true" aren't secrets. */
+function secretNamed(names: string, character: string): RegExp {
+  const notASetting = String.raw`(?!=|\[redacted\]|(?:true|false|null|none|undefined|required|optional)\b)`;
+  return new RegExp(String.raw`((?:${names})\s*=\s*)${notASetting}(?:"[^"]+"|'[^']+'|${character}{4,})`, "gi");
+}
+
 /** Secrets that come after something worth keeping, which is the first group. */
 const NAMED_SECRETS: readonly RegExp[] = [
   /\b((?:Bearer|Token)\s+)(?=[A-Za-z0-9._~+/=-]*\d|[A-Za-z0-9._~+/=-]{24})[A-Za-z0-9._~+/=-]{8,}/gi, // Not "token verification".
-  /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*:)[^\s/]+(?=@)/gi, // postgres://user:password@host
-  /(\b(?:[\w-]*[_-])?(?:api_?key|access_?key|private_?key|secret|secret_?key|token|password|passwd|pwd)\s*=\s*)(?:"[^"]+"|'[^']+'|[^\s"'`&,;)]{4,})/gi,
+  /(\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s/:@]*:)[^\s/]+(?=@)/gi, // postgres://user:password@host
+  /([?&][\w-]{0,60}(?:password|passwd|pwd)=)[^\s"'`&]{4,}/gi, // In a web address, "&" starts the next value.
+  secretNamed("password|passwd|pwd", String.raw`[^\s"'\x60]`), // Elsewhere it can be part of a password.
+  secretNamed("api_?key|access_?key|private_?key|secret|token", String.raw`[^\s"'\x60&,;)]`),
+  /(key=["']?)(?=[^\s"'`&,;)]{0,200}\d)[^\s"'`&,;)]{8,}/gi, // Any other key, when there's a number in it.
 ];
 
 /** Hides API keys: the ones given, and anything that looks like one. */
@@ -991,20 +1003,30 @@ export function readTurnFile(file: string): SessionTurn | undefined {
   }
 }
 
-/** Enough of a session file to have its first message in it. */
+/** Enough of a session file to have its first message in it, and how far to go when that message is a long one. */
 const HEAD_BYTES = 256 * 1024;
+const LONGEST_HEAD = 64 * HEAD_BYTES;
 const FIRST_TIME = /"(?:timestamp|startTime|created_at)":\s*"([^"]+)"/;
 /** `claude -p` and the Agent SDK, and `codex exec`. */
 const RUN_BY_SCRIPT = /"entrypoint":\s*"sdk|"source":\s*"exec"/;
 /** Only `claude -p` and `codex exec`: an app made with the Agent SDK can have someone in the chat. */
 const RUN_WITHOUT_CHAT = /"entrypoint":\s*"sdk-cli"|"source":\s*"exec"/;
 
+/** The start of a session file, up to the end of a line: what Claude Code says about a message comes after its text. */
 function headOf(file: string | undefined): string {
   if (!file || !existsSync(file)) return "";
-  const head = Buffer.alloc(HEAD_BYTES);
+  const part = Buffer.alloc(HEAD_BYTES);
   const descriptor = openSync(file, "r");
+  const read = (position: number): string => part.toString("utf8", 0, readSync(descriptor, part, 0, HEAD_BYTES, position));
   try {
-    return head.toString("utf8", 0, readSync(descriptor, head, 0, HEAD_BYTES, 0));
+    let head = read(0);
+    for (let position = HEAD_BYTES; position < LONGEST_HEAD; position += HEAD_BYTES) {
+      const more = read(position);
+      const end = more.indexOf("\n");
+      head += end === -1 ? more : more.slice(0, end);
+      if (end !== -1 || more === "") break;
+    }
+    return head;
   } finally {
     closeSync(descriptor);
   }

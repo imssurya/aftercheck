@@ -4,7 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { findYourTurn, isLeftBehind, keywords, readTurnFile, saveTurn, turnRoot, yourTurnDir } from "../guard/stop-guard.js";
@@ -42,6 +42,8 @@ const KEEP_MS = 14 * MS.day;
 const QUIET_MS = 30 * 60 * 1000;
 const CLOSED_FILE = "closed.json";
 const SESSION_FILE = /^(?:claude|codex|gemini|antigravity)-.*\.json$/;
+/** What a hook leaves behind when it's stopped halfway. */
+const DRAFT = /\.json\.\d+$/;
 const CLOSED_KEEP_MS = 60 * MS.day;
 
 /** How people know each agent. */
@@ -136,11 +138,17 @@ async function recentlyClosed(dir: string, now: Date): Promise<ClosedThing[]> {
 }
 
 /** Reads the sessions' files, and clears out the ones that are too old to show. */
+async function removeOldDraft(file: string): Promise<void> {
+  const saved = await stat(file).catch(() => undefined);
+  if (saved && Date.now() - saved.mtimeMs > MS.hour) await rm(file, { force: true }).catch(() => undefined);
+}
+
 async function readTurns(dir: string, now: Date): Promise<SessionTurn[]> {
   const turns: SessionTurn[] = [];
   for (const name of await readdir(dir).catch(() => [])) {
-    if (!SESSION_FILE.test(name)) continue;
     const file = path.join(dir, name);
+    if (DRAFT.test(name)) await removeOldDraft(file);
+    if (!SESSION_FILE.test(name)) continue;
     const turn = readTurnFile(file);
     if (turn && now.getTime() - Date.parse(turn.at) >= KEEP_MS) await rm(file, { force: true }).catch(() => undefined);
     else if (turn) turns.push(turn);

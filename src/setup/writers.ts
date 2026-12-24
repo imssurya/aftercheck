@@ -114,9 +114,9 @@ function tomlString(value: string): string {
   return JSON.stringify(value);
 }
 
-/** Matches the header of a server's table, however it's spaced and quoted. */
-function tomlHeader(name: string): RegExp {
-  return new RegExp(String.raw`^\s*\[\s*["']?mcp_servers["']?\s*\.\s*["']?${name}["']?\s*\]\s*(?:#.*)?$`);
+/** Matches the header of a server's table, however it's spaced and quoted. With `isUnder`, also of the tables under it. */
+function tomlHeader(name: string, { isUnder = false } = {}): RegExp {
+  return new RegExp(String.raw`^\s*\[\s*["']?mcp_servers["']?\s*\.\s*["']?${name}["']?\s*${isUnder ? String.raw`[.\]]` : String.raw`\]`}`);
 }
 
 /** Is the server there, as a table or as a key? A second one would make the whole file invalid. */
@@ -195,13 +195,15 @@ export function removeJsonServer(existing: string, options: { file: string; key:
 /** Takes `[mcp_servers.<name>]` out again, with any tables under it. Comments after it stay: they're about what comes next. */
 export function removeTomlServer(existing: string, name: string): string | undefined {
   const lines = existing.split("\n");
-  const start = lines.findIndex((line) => tomlHeader(name).test(line));
+  const ours = tomlHeader(name, { isUnder: true });
+  const start = lines.findIndex((line) => ours.test(line));
   if (start === -1) return existing;
-  const length = lines.slice(start + 1).findIndex((line) => /^\s*\[/.test(line) && !line.trim().startsWith(`[mcp_servers.${name}.`));
+  const length = lines.slice(start + 1).findIndex((line) => /^\s*\[/.test(line) && !ours.test(line));
   let end = length === -1 ? lines.length : start + 1 + length;
   while (end > start + 1 && /^\s*(?:#|$)/.test(lines[end - 1] ?? "")) end -= 1;
   const before = lines.slice(0, start).join("\n").trimEnd();
   const after = lines.slice(end).join("\n").replace(/^\s*\n/, "");
   const text = [before, after].filter((part) => part.trim()).join("\n\n");
-  return text ? `${text.trimEnd()}\n` : undefined;
+  // A table under it can also stand further down.
+  return text ? removeTomlServer(`${text.trimEnd()}\n`, name) : undefined;
 }
