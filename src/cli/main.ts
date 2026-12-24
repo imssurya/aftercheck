@@ -4,6 +4,7 @@ import { FollowupNotFoundError } from "../core/store.js";
 import { createMcpServer, serveStdio } from "../mcp/protocol.js";
 import { createTools, SERVER_INSTRUCTIONS } from "../mcp/tools.js";
 import { addCommand } from "./commands/add.js";
+import { boardCommand } from "./commands/board.js";
 import { hookCommand } from "./commands/hook.js";
 import { initCommand } from "./commands/init.js";
 import { dueCommand, listCommand } from "./commands/list.js";
@@ -28,6 +29,7 @@ Usage: aftercheck <command> [options]
   list [--all]                               open follow-ups, soonest first
   due [--within <days>]                      what is due today or overdue
   next                                       every project in one list: overdue, this week, later, closed
+  board                                      the same list as a page in your browser, with buttons
   run [id…]                                  run the checks of due (or given) follow-ups
   report [id…] [--notify]                    Markdown report; --notify opens/updates GitHub issues
   record <id> --value <name>=<n> --evidence <text>  save an agent check's reading
@@ -63,6 +65,7 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   ls: listCommand,
   due: dueCommand,
   next: nextCommand,
+  board: boardCommand,
   run: runCommand,
   report: reportCommand,
   record: recordCommand,

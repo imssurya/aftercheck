@@ -77,7 +77,7 @@ describe("done and drop", () => {
     await add("shop", "Bill", "today", "--repeat", "1mo");
     const round = await cli("shop", ["done", "bill", "--result", "pass", "--note", "$12"]);
     expect(round.stdout).toContain("Saved round 1 of 2026-12-24-bill: pass, $12\nNext: 2027-01-24. To stop repeating it: npx aftercheck drop 2026-12-24-bill");
-    expect((await cli("shop", ["list"])).stdout).toContain("Bill (every 1mo)");
+    expect((await cli("shop", ["list"])).stdout).toContain("Bill (every month)");
     expect((await cli("shop", ["drop", "bill", "--note", "Moved host"])).stdout).toContain("Dropped 2026-12-24-bill: Moved host");
     expect((await cli("shop", ["done", "bill", "--result", "great"])).stderr).toContain("--result takes pass, fail or dropped");
   });

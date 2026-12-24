@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>aftercheck</title>
+    <link rel="stylesheet" href="/board.css">
+  </head>
+  <body>
+    <main>
+      <h1 id="heading">Loading your checks…</h1>
+      <div id="list"></div>
+    </main>
+    <p id="message" role="status" aria-live="polite"></p>
+    <noscript>The board needs JavaScript. In a terminal, <code>npx aftercheck next</code> shows the same list.</noscript>
+    <script type="module" src="/board.js"></script>
+  </body>
+</html>

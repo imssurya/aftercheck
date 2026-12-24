@@ -20,7 +20,7 @@ export interface FollowupSummary {
   if_pass?: string;
   if_fail?: string;
   checks: string[];
-  /** "2 of 3" or "every 1mo". */
+  /** "2 of 3" or "every month". */
   repeats?: string;
   result?: FollowupResult;
 }

@@ -16,12 +16,15 @@ export interface AgendaItem {
   root: string;
   /** The folder with the follow-up's file. */
   dir: string;
+  isPrivate: boolean;
   id: string;
   title: string;
   due: string;
   expect: string;
+  if_pass?: string;
+  if_fail?: string;
   checks: string[];
-  /** "2 of 3" or "every 1mo", for a repeating follow-up. */
+  /** "2 of 3" or "every month", for a repeating follow-up. */
   repeats?: string;
 }
 
@@ -64,10 +67,13 @@ export function buildAgenda(projects: readonly ProjectFollowups[], today: string
           project: name,
           root: store.root,
           dir: store.dir,
+          isPrivate: store.isPrivate,
           id,
           title: data.title,
           due: data.due,
           expect: data.expect,
+          if_pass: data.if_pass,
+          if_fail: data.if_fail,
           checks: data.checks.map((check) => check.source),
           repeats: repeatText(data),
         })),
@@ -89,11 +95,18 @@ export function buildAgenda(projects: readonly ProjectFollowups[], today: string
   };
 }
 
-/** The agenda of every known project, and of `current` when it isn't one of them. */
+/** Every known project, and `current` when it isn't one of them. */
+export async function knownProjects(env: Env, current?: Store): Promise<Project[]> {
+  const projects = await listProjects(env);
+  if (!current?.exists || projects.some((project) => project.store.dir === current.dir)) return projects;
+  return [...projects, { name: path.basename(current.root), store: current }];
+}
+
+export async function loadProject(project: Project): Promise<ProjectFollowups> {
+  return { ...project, ...(await loadFollowups(project.store)) };
+}
+
 export async function loadAgenda(env: Env, today: string, current?: Store): Promise<Agenda> {
-  const projects: Project[] = await listProjects(env);
-  if (current?.exists && !projects.some((project) => project.store.dir === current.dir)) {
-    projects.push({ name: path.basename(current.root), store: current });
-  }
-  return buildAgenda(await Promise.all(projects.map(async (project) => ({ ...project, ...(await loadFollowups(project.store)) }))), today);
+  const projects = await knownProjects(env, current);
+  return buildAgenda(await Promise.all(projects.map(loadProject)), today);
 }

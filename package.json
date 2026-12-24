@@ -44,7 +44,8 @@
     "schema",
     "snippets",
     "examples",
-    "claude-plugin/scripts"
+    "claude-plugin/scripts",
+    "board"
   ],
   "engines": {
     "node": ">=20.12"
@@ -52,7 +53,7 @@
   "scripts": {
     "build": "node scripts/clean.mjs && tsc -p tsconfig.build.json && node scripts/write-schema.mjs && node scripts/build-plugin.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "oxlint --deny-warnings src tests scripts",
+    "lint": "oxlint --deny-warnings src tests scripts board",
     "test": "vitest run",
     "test:watch": "vitest",
     "schema": "npm run build",

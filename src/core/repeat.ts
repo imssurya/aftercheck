@@ -8,10 +8,19 @@ export function roundOf(followup: Followup): number {
   return followup.history.length + 1;
 }
 
-/** "2 of 3" or "every 1mo"; undefined when it doesn't repeat. */
+const UNITS: Readonly<Record<string, string>> = { d: "day", w: "week", mo: "month" };
+
+/** "7d" as "every 7 days", "1mo" as "every month". */
+function everyText(interval: string): string {
+  const [, count = "", unit = ""] = /^(\d+)\s*(\w+)$/.exec(interval.trim()) ?? [];
+  const name = UNITS[unit] ?? unit;
+  return count === "1" ? `every ${name}` : `every ${count} ${name}s`;
+}
+
+/** "2 of 3" or "every month"; undefined when it doesn't repeat. */
 export function repeatText(followup: Followup): string | undefined {
   if (!followup.repeat) return undefined;
-  return followup.times ? `${roundOf(followup)} of ${followup.times}` : `every ${followup.repeat}`;
+  return followup.times ? `${roundOf(followup)} of ${followup.times}` : everyText(followup.repeat);
 }
 
 export function isLastRound(followup: Followup): boolean {

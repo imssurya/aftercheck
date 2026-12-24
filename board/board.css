@@ -1,0 +1,187 @@
+/* A library due-date slip: every check has its date stamped in the margin, and a ruled line marks today. */
+:root {
+  --paper: #f2f6f7;
+  --field: #ffffff;
+  --ink: #1b2536;
+  --faded: #566276;
+  --rule: #cbd6db;
+  --stamp: #46399e;
+  --late: #b01f38;
+  --pass: #1c6e4a;
+  --on-stamp: #ffffff;
+  --slab: "American Typewriter", Rockwell, "Roboto Slab", "Courier New", serif;
+  --margin: 62px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #1a2131;
+    --field: #232c40;
+    --ink: #e7ecf5;
+    --faded: #a3aec2;
+    --rule: #37425a;
+    --stamp: #b3a8ff;
+    --late: #ff93a1;
+    --pass: #7dd6ab;
+    --on-stamp: #1a2131;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 13px/1.45 system-ui, sans-serif;
+}
+
+main { max-width: 620px; padding: 16px 16px 56px; }
+
+h1 { margin: 0 0 14px; font: 600 19px/1.25 var(--slab); }
+
+p { margin: 0; }
+
+code { font-family: ui-monospace, monospace; font-size: 0.94em; }
+
+/* The slip */
+
+.day { display: grid; grid-template-columns: var(--margin) minmax(0, 1fr); }
+
+.date { padding-top: 9px; color: var(--stamp); font-family: var(--slab); line-height: 1; }
+.date b { display: block; font-size: 25px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.date span { display: block; margin-top: 3px; font-size: 12px; }
+.late .date { color: var(--late); }
+
+.check { padding: 10px 0 11px; border-top: 1px solid var(--rule); }
+.day:first-child .check:first-child, .today + .day .check:first-child { border-top: 0; }
+
+.title {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: 600 14px/1.35 system-ui, sans-serif;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.title:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--faded); }
+
+.where { color: var(--faded); overflow-wrap: anywhere; }
+.where strong { color: var(--late); font-weight: 600; }
+
+.today {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 2px;
+  color: var(--stamp);
+  font: 600 13px/1.3 var(--slab);
+}
+.today::after { content: ""; flex: 1; border-top: 2px solid; }
+
+.details { margin: 6px 0 0; display: grid; gap: 3px; }
+.details div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px; }
+.details dt { color: var(--faded); }
+.details dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Buttons and forms */
+
+.actions, .choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+.button {
+  min-height: 28px;
+  padding: 4px 11px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--field);
+  color: var(--ink);
+  font: 500 12.5px/1.4 system-ui, sans-serif;
+  cursor: pointer;
+}
+.button:hover { border-color: var(--faded); }
+.button[aria-expanded="true"] { border-color: var(--stamp); color: var(--stamp); }
+.button.main { border-color: var(--stamp); background: var(--stamp); color: var(--on-stamp); }
+.button:disabled { opacity: 0.55; cursor: default; }
+
+.form { margin-top: 10px; padding-left: 11px; border-left: 2px solid var(--stamp); }
+.form fieldset { margin: 0 0 8px; padding: 0; border: 0; }
+.form legend, .form .label { display: block; margin-bottom: 4px; padding: 0; color: var(--faded); }
+.form .choices { gap: 4px 14px; margin-top: 0; }
+.form input[type="radio"] { margin: 0 5px 0 0; accent-color: var(--stamp); vertical-align: -1px; }
+.form input[type="text"], .form input[type="date"] {
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 1px solid var(--faded);
+  border-radius: 5px;
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+}
+.form input[type="text"] { width: 100%; }
+
+:focus-visible { outline: 2px solid var(--stamp); outline-offset: 2px; }
+/* Focus only lands here by script, after a change, so screen readers hear the new count. */
+h1:focus { outline: none; }
+
+/* Lately closed */
+
+h2 { margin: 26px 0 4px; font: 600 14px/1.3 var(--slab); }
+
+.closed { display: grid; grid-template-columns: var(--margin) minmax(0, 1fr); align-items: start; padding: 8px 0; }
+.closed + .closed { border-top: 1px solid var(--rule); }
+.closed p { overflow-wrap: anywhere; }
+
+.stamp {
+  justify-self: start;
+  margin-top: 1px;
+  padding: 1px 4px;
+  border: 1.5px solid;
+  border-radius: 3px;
+  color: var(--faded);
+  font: 600 11px/1.3 var(--slab);
+  transform: rotate(-4deg);
+}
+.stamp.pass { color: var(--pass); }
+.stamp.fail { color: var(--late); }
+
+.note {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--faded);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.empty { max-width: 44ch; color: var(--faded); }
+.trouble { margin-top: 20px; color: var(--late); overflow-wrap: anywhere; }
+
+/* What just happened */
+
+#message {
+  position: fixed;
+  inset: auto 0 0;
+  padding: 10px 16px;
+  background: var(--stamp);
+  color: var(--on-stamp);
+  font-weight: 500;
+  transition: transform 0.18s ease-out, visibility 0.18s;
+}
+#message:empty { transform: translateY(100%); visibility: hidden; }
+#message.problem { background: var(--late); }
+
+@media (min-width: 560px) {
+  :root { --margin: 88px; }
+  main { margin-left: clamp(0px, 9vw, 150px); padding: 44px 28px 80px; }
+  h1 { margin-bottom: 24px; font-size: 27px; }
+  .date b { font-size: 31px; }
+  #message { padding-left: calc(clamp(0px, 9vw, 150px) + 28px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #message { transition: none; }
+}
