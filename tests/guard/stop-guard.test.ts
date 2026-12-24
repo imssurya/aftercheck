@@ -53,6 +53,7 @@ const SHOULD_TRIGGER = [
   "Around 31 December, run `measure.sh` again.",
   "From 14 Dec | Re-check the shipping prices | Me |",
   "Run the smoke script once more tomorrow morning.",
+  "The price check for 4 January isn't already recorded.",
   "Watch for the renewal email around Jan 3.",
   "If it holds, I can record that as a check for next week.",
 ];
@@ -71,6 +72,8 @@ const SHOULD_NOT_TRIGGER = [
   "Watch out for the trailing comma.",
   "Make sure the token has the event:read scope.",
   "Monitoring is already set up in Datadog.",
+  "The price check for 4 January is already recorded.",
+  "Both checks next week are already on your list.",
   "The job runs every day at 06:00.",
   "I may change this later if you want.",
   "Confirm that you want me to proceed.",

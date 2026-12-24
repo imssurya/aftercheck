@@ -1,42 +1,27 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { daysAgo, scan } from "../../scan/scan.js";
-import type { DeferredCheck, ScanResult } from "../../scan/scan.js";
-import type { ScanAgent } from "../../scan/sessions.js";
+import type { DeferredCheck } from "../../scan/scan.js";
 import { privateProjects } from "../../guard/stop-guard.js";
 import { parseCommandArgs } from "../args.js";
 import { createContext, UsageError } from "../context.js";
 import type { CliIo, CommandContext } from "../context.js";
+import { plural, printWaiting, readText } from "../waiting.js";
 import { pick, withoutAnswered } from "./pick.js";
 
-const USAGE = `aftercheck scan [--days 30] [--all-projects] [--all] [--json]
+const DAYS = 14;
 
-  Finds checks your agent put off in past sessions ("keep an eye on the error rate") and never recorded, and what
-  the chats of the last 14 days left for you ("Waiting on you: test it on a phone").
+const USAGE = `aftercheck scan [--all-projects] [--days ${DAYS}] [--all] [--json]
+
+  What your past chats left behind: things agents left for you ("Waiting on you: test it on a phone"), checks they put
+  off and never recorded ("keep an eye on the error rate"), and work that was never pushed or committed.
   Reads the Claude Code, Codex and Gemini CLI sessions on this machine; nothing is sent anywhere.
 
-  --days <n>        How far back to look (default 30)
-  --all-projects    Every project, not only this repo
-  --all             List the less certain matches too
-  --pick            Go through them one by one, and record the ones that still matter
-  --review <n>      Judge n random likely matches (y/n) to see how often the scan is right`;
-
-const SHOWN = 20;
-
-const AGENTS: Record<ScanAgent, { name: string; resume: string }> = {
-  claude: { name: "Claude Code", resume: "claude --resume" },
-  codex: { name: "Codex", resume: "codex resume" },
-  gemini: { name: "Gemini CLI", resume: "gemini --resume" },
-};
-
-/** "3 Claude Code sessions", "3 Claude Code and 1 Codex sessions". */
-function sessionsText({ agents, sessions }: ScanResult): string {
-  const counts = Object.entries(AGENTS).flatMap(([id, { name }]) => {
-    const count = agents[id as ScanAgent];
-    return count === undefined ? [] : [`${count} ${name}`];
-  });
-  return `${counts.length > 2 ? `${counts.slice(0, -1).join(", ")} and ${counts.at(-1)}` : counts.join(" and ")} session${sessions === 1 ? "" : "s"}`;
-}
+  --all-projects    Every project, not only this one
+  --days <n>        How far back to look (default ${DAYS})
+  --all             Also what's probably settled, because you've had a newer chat in that project since
+  --pick            Go through the checks one by one, and record the ones that still matter
+  --review <n>      Judge n random checks (y/n) to see how often the scan is right`;
 
 function wholeNumber(text: string | undefined, fallback: number, flag: string): number {
   const value = text === undefined ? fallback : Number(text);
@@ -50,42 +35,6 @@ function repoRoot(start: string): string {
     if (existsSync(path.join(current, ".git"))) return current;
     if (path.dirname(current) === current) return path.resolve(start);
   }
-}
-
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
-
-function printFound(context: CommandContext, found: readonly DeferredCheck[], withProject: boolean): void {
-  for (const item of found) {
-    context.out(`- ${item.at.slice(0, 10)}  ${item.sentence}`);
-    const facts = [
-      withProject ? item.project : undefined,
-      item.due ? `for ${item.due}` : undefined,
-      item.times > 1 ? `said ${item.times} times` : undefined,
-      `${AGENTS[item.agent].resume} ${item.session}`,
-    ].filter(Boolean);
-    context.out(context.style(`              ${facts.join(", ")}`, "dim"));
-  }
-}
-
-function printWaiting(context: CommandContext, { yourTurn, earlier }: ScanResult, withProject: boolean, all: boolean): void {
-  if (yourTurn.length + earlier.length === 0) return;
-  const shown = all ? [...yourTurn, ...earlier] : yourTurn.slice(0, SHOWN);
-  context.out("");
-  const count = yourTurn.length > 0 ? `${plural(yourTurn.length, "thing")} your agents left for you` : "Nothing new that your agents left for you";
-  context.out(context.style(`${count}${all && earlier.length > 0 ? `, and ${earlier.length} older, probably settled` : ""}.`, "bold"));
-  for (const item of shown) {
-    context.out(`- ${item.at.slice(0, 10)}  ${item.text}`);
-    const reopen = item.from && item.from.agent !== "antigravity" ? `${AGENTS[item.from.agent].resume} ${item.from.session}` : undefined;
-    context.out(context.style(`              ${[withProject ? item.project : undefined, reopen].filter(Boolean).join(", ")}`, "dim"));
-  }
-  const rest = [
-    shown.length < yourTurn.length ? `${yourTurn.length - shown.length} more` : undefined,
-    !all && earlier.length > 0 ? `${earlier.length} older, probably settled` : undefined,
-  ].filter(Boolean);
-  if (rest.length > 0) context.out(`\n${rest.join(", and ")}: add --all to see them.`);
-  if (!privateProjects(context.io.env)) context.out(`\nTo keep this list up to date for every project: ${context.cli} init --private`);
 }
 
 async function review(context: CommandContext, likely: readonly DeferredCheck[], count: number): Promise<number> {
@@ -110,33 +59,6 @@ async function review(context: CommandContext, likely: readonly DeferredCheck[],
   return 0;
 }
 
-function printSummary(context: CommandContext, result: ScanResult, days: number, options: { all: boolean; allProjects: boolean }): void {
-  const likely = result.forgotten.filter((item) => item.confidence === "likely");
-  const maybe = result.forgotten.length - likely.length;
-  const where = options.allProjects ? "across your projects" : "in this repo";
-  const looked = `${sessionsText(result)}, last ${plural(days, "day")}`;
-  if (result.sessions === 0) {
-    context.out(`No Claude Code, Codex or Gemini CLI sessions ${where} in the last ${plural(days, "day")}. Try --days 90${options.allProjects ? "" : " or --all-projects"}.`);
-    return;
-  }
-  const shown = options.all ? result.forgotten : likely.slice(0, SHOWN);
-  context.out(context.style(`Your agent put off ${plural(likely.length, "check")} ${where} and never recorded ${likely.length === 1 ? "it" : "them"}.`, "bold"));
-  context.out(context.style(`(${looked}; ${plural(result.recorded, "turn")} recorded a follow-up)`, "dim"));
-  if (shown.length > 0) context.out("");
-  printFound(context, shown, options.allProjects);
-  if (!options.all) {
-    const hidden = [
-      likely.length > SHOWN ? `${likely.length - SHOWN} more` : undefined,
-      maybe > 0 ? `${maybe} less certain` : undefined,
-    ].filter(Boolean);
-    if (hidden.length > 0) context.out(`\n${hidden.join(" and ")}: add --all to see them.`);
-  }
-  if (shown.length === 0) return;
-  context.out("");
-  if (!context.store.exists) context.out(`So the next one isn't forgotten: ${context.cli} init`);
-  context.out(`Record the ones that still matter: ${context.cli} scan --pick${options.allProjects ? " --all-projects" : ""}`);
-}
-
 export async function scanCommand(args: string[], io: CliIo): Promise<number> {
   const { values } = parseCommandArgs(args, {
     days: { type: "string" },
@@ -149,7 +71,7 @@ export async function scanCommand(args: string[], io: CliIo): Promise<number> {
     io.stdout(`${USAGE}\n`);
     return 0;
   }
-  const days = wholeNumber(values.days, 30, "--days");
+  const days = wholeNumber(values.days, DAYS, "--days");
   const context = await createContext(io, values);
   const allProjects = values["all-projects"] ?? false;
   const result = await scan({
@@ -162,15 +84,23 @@ export async function scanCommand(args: string[], io: CliIo): Promise<number> {
     const likely = result.forgotten.filter((item) => item.confidence === "likely");
     return review(context, likely, wholeNumber(values.review, 50, "--review"));
   }
-  result.forgotten = await withoutAnswered(result.forgotten, io.env);
+  const forgotten = await withoutAnswered(result.forgotten, io.env);
   if (values.pick) {
-    const picked = values.all ? result.forgotten : result.forgotten.filter((item) => item.confidence === "likely");
-    return pick(context, picked, allProjects);
+    const open = forgotten.filter((item) => item.confidence === "likely" && !item.isEarlier);
+    return pick(context, values.all ? forgotten : open, allProjects);
   }
-  if (context.json) context.printJson({ days, ...result });
-  else {
-    printSummary(context, result, days, { all: values.all ?? false, allProjects });
-    printWaiting(context, result, allProjects, values.all ?? false);
+  if (context.json) {
+    context.printJson({ days, ...result, forgotten });
+    return 0;
   }
+  if (result.sessions === 0) {
+    context.out(`No Claude Code, Codex or Gemini CLI chats ${allProjects ? "" : "in this project "}in the last ${plural(days, "day")}. Try --days 60${allProjects ? "" : " or --all-projects"}.`);
+    return 0;
+  }
+  context.out(`${readText(result, days)} Nothing left this computer.\n`);
+  const everywhere = allProjects ? " --all-projects" : "";
+  printWaiting(context, result, { withProject: allProjects, all: values.all ?? false, allCommand: `${context.cli} scan${everywhere} --all` });
+  if (result.waiting.some(({ kind }) => kind === "check")) context.out(`Record the checks that still matter: ${context.cli} scan${everywhere} --pick`);
+  if (!privateProjects(io.env)) context.out(`\nTo keep this list up to date for every project: ${context.cli} init --private`);
   return 0;
 }

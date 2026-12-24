@@ -214,6 +214,18 @@ describe("work that's only on this machine", () => {
     expect(await gitState(shop)).toEqual({ branch: "main", unpushed: 0, changed: 0 });
   });
 
+  it("leaves out files that tools change by themselves", SLOW, async () => {
+    git(shop, "init", "-q", "-b", "main");
+    for (const file of [".DS_Store", "web/.firebase/hosting.cache", ".claude/settings.json", "ios/Runner/GeneratedPluginRegistrant.m"]) {
+      await mkdir(path.dirname(path.join(shop, file)), { recursive: true });
+      await writeFile(path.join(shop, file), "one");
+    }
+    git(shop, "add", "-f", ".");
+    git(shop, "commit", "-qm", "one");
+    for (const file of [".DS_Store", "web/.firebase/hosting.cache", ".claude/settings.json", "ios/Runner/GeneratedPluginRegistrant.m"]) await writeFile(path.join(shop, file), "two, longer");
+    expect(await gitState(shop)).toEqual({ branch: "main", unpushed: 0, changed: 0 });
+  });
+
   it("says nothing about work someone is in the middle of", () => {
     const state = { branch: "main", unpushed: 2, changed: 0, touched: new Date(NOW.getTime() - HOUR), since: new Date(NOW.getTime() - 3 * DAY) };
     expect(describeGit(shop, state, NOW)).toBeUndefined();

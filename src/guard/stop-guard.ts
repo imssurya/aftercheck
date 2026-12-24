@@ -121,6 +121,8 @@ export const PHRASES = {
     String.raw`\.aftercheck/[\w.-]+\.ya?ml`,
     String.raw`\b(?:recorded|added|created|saved|wrote) (?:a|an|the|this|that|it as an?) (?:aftercheck )?follow-?up`,
   ],
+  /** The sentence is about a check that's written down already: "the check for 7 January is already recorded". */
+  reported: [String.raw`already (?:recorded|tracked|scheduled|on (?:the|your) (?:reminder )?list)`],
 } as const;
 
 function anyOf(parts: readonly string[], flags = "i"): RegExp {
@@ -136,6 +138,7 @@ const STRONG = anyOf(PHRASES.strong);
 const OFFERED = anyOf(PHRASES.offer);
 const OFFERED_IT = anyOf(PHRASES.offerIt);
 const HANDLED = new RegExp(`(?:${PHRASES.handled.join("|")})`, "gi");
+const REPORTED = anyOf(PHRASES.reported, "gi");
 /** A negation in the two words before a match: "I haven't recorded a follow-up", "not yet created a follow-up". */
 const NEGATED = /(?:\b(?:not|never|no)|n['’]t)(?:\s+[\w'’-]+){0,2}\s+$/i;
 /** Before a verb: the start of a clause, or a word a verb follows ("to check", "I'll watch"). */
@@ -144,12 +147,17 @@ const VERB_BEFORE =
 /** After a verb: its object ("check the rate"), where a noun would have a verb or nothing. */
 const OBJECT_AFTER = /^\s+(?:the|that|if|whether|how|it|them|for)\b/i;
 
-/** Does the message say a follow-up was recorded (and not that it wasn't)? */
-export function saysRecorded(text: string): boolean {
-  for (const match of text.matchAll(HANDLED)) {
+/** Does the text say it, and not that it isn't so? */
+function says(text: string, phrases: RegExp): boolean {
+  for (const match of text.matchAll(phrases)) {
     if (!NEGATED.test(text.slice(Math.max(0, match.index - 40), match.index))) return true;
   }
   return false;
+}
+
+/** Does the message say a follow-up was recorded (and not that it wasn't)? */
+export function saysRecorded(text: string): boolean {
+  return says(text, HANDLED);
 }
 
 /** Words too common in these sentences to tell two checks apart. */
@@ -233,6 +241,13 @@ export function dayDeferredTo(sentence: string, now: Date): string | undefined {
   return undefined;
 }
 
+/** Every day still to come that the sentence names or counts to. */
+export function daysNamed(sentence: string, now: Date): string[] {
+  const today = localDay(now);
+  const named = datesIn(sentence, today).filter((day) => day > today).map(isoDay);
+  return [...new Set([...named, dayDeferredTo(sentence, now)])].filter((day) => day !== undefined);
+}
+
 /** Leaves out what isn't said to the user: inline code, links' targets and file paths. */
 function plain(sentence: string): string {
   return sentence
@@ -243,6 +258,7 @@ function plain(sentence: string): string {
 
 function defersCheck(raw: string, now: Date): boolean {
   const sentence = plain(raw);
+  if (says(sentence, REPORTED)) return false;
   // Someone else's words: 'agents often say "keep an eye on it"'.
   const unquoted = sentence.replace(/["“][^"”]*(?:["”]|$)/g, "X");
   if (STRONG.test(unquoted) || OFFERED.test(unquoted)) return true;
@@ -566,6 +582,22 @@ function filesIn(dir: string): string[] {
   }
 }
 
+export interface KnownFollowup extends Peek {
+  /** The folder its file is in, one for each project. */
+  dir: string;
+}
+
+/** What's recorded, open or closed: in this folder, and everywhere else on this machine that aftercheck knows of. */
+export function knownFollowups(dir: string | undefined, env: Env): KnownFollowup[] {
+  return [...new Set([...(dir ? filesIn(dir) : []), ...followupFiles(env)])].flatMap((file) => {
+    try {
+      return [{ dir: path.dirname(file), ...peek(file) }];
+    } catch {
+      return [];
+    }
+  });
+}
+
 /** A quick look, without parsing, at whether any private follow-up may be due. Keeps session start fast when nothing is. */
 export function mayBeDue(env: Env, now: Date): boolean {
   const today = isoDay(localDay(now));
@@ -754,9 +786,10 @@ const MAX_ITEMS = 12;
 const MAX_ITEM = 240;
 const GIST = 150;
 
-/** Markdown as someone reads it. */
-function readable(text: string): string {
+/** Markdown as someone reads it. The cells of a table's row become a list. */
+export function readable(text: string): string {
   return text
+    .replace(/^\s*\|(.*?)\|?\s*$/, (_row, cells: string) => cells.split("|").map((cell) => cell.trim()).filter(Boolean).join(", "))
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\*\*|__|`/g, "")
     .replace(/(^|[\s(])[*_](\S(?:[^*_]*\S)?)[*_](?=$|[\s).,:;!?])/g, "$1$2")
@@ -774,7 +807,7 @@ function gist(item: string): string {
     text = longer;
     if (sentence.endsWith("?")) break;
   }
-  return text.length > MAX_ITEM ? `${text.slice(0, MAX_ITEM).replace(/\s+\S*$/, "")}…` : text;
+  return text.length > MAX_ITEM ? `${text.slice(0, MAX_ITEM).replace(/\s+\S*$/, "")}…` : text.replace(/:$/, "");
 }
 
 /** The top-level items of the list that starts right after `index`, or a table's first column. */

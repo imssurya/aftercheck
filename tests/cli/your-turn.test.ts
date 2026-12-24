@@ -160,9 +160,10 @@ describe("the first look", () => {
   it("scan shows what past chats left, with nothing set up and nothing written", async () => {
     env = { ...env, HOME: path.join(base, "other") };
     const run = await cli("web", ["scan"]);
-    expect(run.stdout).toContain("2 things your agents left for you.");
-    expect(run.stdout).toContain("- 2026-12-22  Test the upload on your phone.");
-    expect(run.stdout).toContain("claude --resume s7");
+    expect(run.stdout).toContain("Read 1 Claude Code chat from the last 14 days. Nothing left this computer.");
+    expect(run.stdout).toContain("2 things are waiting for you in this project.");
+    // Both come from one chat, so where they're from and how to go back is said once.
+    expect(run.stdout).toMatch(/- Test the upload on your phone\.\n- [^\n]+\n {2}Claude, [^\n]+\n {2}cd '[^']+' && claude --resume s7\n/);
     expect(run.stdout).toContain("init --private");
     expect(await readdir(base)).not.toContain("other");
   });

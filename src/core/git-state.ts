@@ -11,7 +11,7 @@ export interface GitState {
   branch: string;
   /** Commits on this branch that are on no remote. Always 0 in a repo without a remote. */
   unpushed: number;
-  /** Changed files git knows of. New files it doesn't know are left out: they're often logs and downloads. */
+  /** Changed files git knows of, but not ones that tools write by themselves. New files are left out: they're often logs and downloads. */
   changed: number;
   /** When the work was last touched. */
   touched?: Date;
@@ -48,6 +48,9 @@ export function changedFiles(status: string): string[] {
   return files;
 }
 
+/** Files that change without anyone working on them: the system's, editors' and agents' settings, caches, generated code. */
+const WRITTEN_BY_TOOLS = /(?:^|\/)(?:\.DS_Store|Thumbs\.db|desktop\.ini|\.(?:claude|firebase|idea|vscode)\/.*|[^/]*\.cache|GeneratedPluginRegistrant\.\w+)$/;
+
 async function modifiedAt(file: string): Promise<number | undefined> {
   try {
     return (await lstat(file)).mtimeMs;
@@ -66,7 +69,7 @@ export async function gitState(root: string): Promise<GitState | undefined> {
     ]);
     const branch = /(?:^|\0)# branch\.head ([^\0]+)/.exec(status)?.[1] ?? "";
     const commits = remotes === "" || branch === "(detached)" ? [] : log.split("\n").filter(Boolean).map((seconds) => Number(seconds) * 1000);
-    const files = changedFiles(status);
+    const files = changedFiles(status).filter((file) => !WRITTEN_BY_TOOLS.test(file));
     const ages = await Promise.all(files.slice(0, LOOKED_AT).map((file) => modifiedAt(path.join(root, file))));
     const times = [...commits, ...ages.filter((time) => time !== undefined)];
     return {

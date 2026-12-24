@@ -5,7 +5,6 @@
 import { createReadStream, existsSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
 import zlib from "node:zlib";
 import type { Env, Json, TurnEvent } from "../guard/stop-guard.js";
@@ -48,6 +47,8 @@ interface SessionSource {
 }
 
 const PARALLEL = 4;
+const CHUNK_BYTES = 4 * 1024 * 1024;
+const NEWLINE = 10;
 const SHIPS = /\bgit\s+(?:-C\s+\S+\s+)?(?:commit|push|merge)\b|\bgh\s+pr\s+(?:create|merge)\b|\b(?:deploy|publish)\b/;
 
 function newTurn(at: string, cwd: string): Turn {
@@ -61,6 +62,36 @@ function parseLine(line: string): Json | undefined {
   } catch {
     return undefined; // The last line of a running session can be cut off.
   }
+}
+
+/**
+ * The lines of a session file that matter. Tool output is most of a session, often gigabytes over two weeks, so `isWanted`
+ * looks at a line's bytes and only the ones it keeps are turned into text.
+ */
+async function* linesOf(input: Readable, isWanted: (line: Buffer) => boolean): AsyncGenerator<string> {
+  let rest: Buffer[] = [];
+  for await (const chunk of input) {
+    const bytes: Buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+    let start = 0;
+    for (let end = bytes.indexOf(NEWLINE); end !== -1; end = bytes.indexOf(NEWLINE, start)) {
+      const part = bytes.subarray(start, end);
+      const line = rest.length === 0 ? part : Buffer.concat([...rest, part]);
+      rest = [];
+      start = end + 1;
+      if (isWanted(line)) yield line.toString("utf8");
+    }
+    if (start < bytes.length) rest.push(bytes.subarray(start));
+  }
+  const last = Buffer.concat(rest);
+  if (isWanted(last)) yield last.toString("utf8");
+}
+
+/** Enough of a line to say what it is. Searching all of a long tool output, or searching many times, takes most of the time. */
+const LOOKED_AT = 4096;
+
+/** The start of a line, one character per byte, to look for the plain words that say what it is. */
+function startOf(line: Buffer): string {
+  return line.toString("latin1", 0, LOOKED_AT);
 }
 
 /** Adds what one line says to the session's turns. */
@@ -118,6 +149,20 @@ function addClaudeEntry(turns: Turn[], entry: Json): void {
   }
 }
 
+const TOOL_RESULT = /"type":\s*"tool_result"/;
+const MESSAGE = /"type":\s*"(?:user|assistant)"/;
+
+/** A prompt or an answer. Tool output comes as a user message, but never starts a turn. Quotes inside text are escaped, so prose can't match. */
+function isClaudeTurn(line: Buffer): boolean {
+  const start = startOf(line);
+  if (TOOL_RESULT.test(start)) return false;
+  if (line.length <= LOOKED_AT) return MESSAGE.test(start);
+  // The type can come after a long message, unless the line starts with another one.
+  if (!MESSAGE.test(start) && start.startsWith('{"type":')) return false;
+  const all = line.toString("latin1");
+  return MESSAGE.test(all) && !TOOL_RESULT.test(all);
+}
+
 const claude: SessionSource = {
   async files({ env, root, since }) {
     const home = homeOf(env);
@@ -130,9 +175,7 @@ const claude: SessionSource = {
   async read(file) {
     const turns: Turn[] = [];
     let isScript = false;
-    for await (const line of createInterface({ input: createReadStream(file), crlfDelay: Infinity })) {
-      // Tool output is most of a transcript and never starts a turn. Quotes inside text are escaped, so this can't match prose.
-      if (!/"type":\s*"(?:user|assistant)"/.test(line) || /"type":\s*"tool_result"/.test(line)) continue;
+    for await (const line of linesOf(createReadStream(file, { highWaterMark: CHUNK_BYTES }), isClaudeTurn)) {
       const entry = parseLine(line);
       if (!entry) continue;
       if (turns.length === 0) isScript = typeof entry.entrypoint === "string" && entry.entrypoint.startsWith("sdk");
@@ -151,6 +194,9 @@ function isOwnCodexSession({ thread_source: thread, source }: Json): boolean {
   return !isRecord(source) || "custom" in source;
 }
 
+/** What tools printed: most of a Codex session. */
+const CODEX_OUTPUT = /"type":\s*"\w+_output"/;
+
 const codex: SessionSource = {
   async files({ env, since }) {
     const home = homeOf(env);
@@ -168,10 +214,9 @@ const codex: SessionSource = {
     let id = "";
     let cwd = "";
     let isScript = false;
-    const raw = createReadStream(file);
+    const raw = createReadStream(file, { highWaterMark: CHUNK_BYTES });
     const input: Readable = file.endsWith(".zst") ? raw.pipe(zlib.createZstdDecompress()) : raw;
-    for await (const line of createInterface({ input, crlfDelay: Infinity })) {
-      if (/"type":\s*"\w+_output"/.test(line)) continue; // What tools printed: most of the file.
+    for await (const line of linesOf(input, (bytes) => !CODEX_OUTPUT.test(startOf(bytes)))) {
       const entry = parseLine(line);
       if (!entry) continue;
       if (entry.type === "session_meta" && isRecord(entry.payload) && !id) {

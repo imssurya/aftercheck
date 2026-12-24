@@ -10,7 +10,7 @@
 - **Your turn: what agents left for you.** With private follow-ups, the end-of-turn hook keeps the list under "Waiting on
   you" and the question a chat ended on. `next`, the board and the next session in that project show them, with work
   that nobody pushed or committed for a day. Once you go on in a newer chat of that project, they're folded away by
-  themselves. `done`, `drop` and `snooze` take their ids, and each comes with the command that reopens its chat. `scan` lists them from past sessions. `AFTERCHECK_YOUR_TURN=off` turns it off.
+  themselves. `done`, `drop` and `snooze` take their ids, and each comes with the command that reopens its chat. `AFTERCHECK_YOUR_TURN=off` turns it off.
 - **It remembers what worked.** A new session's agent gets the project's three newest results. `past_results` (MCP) and
   `aftercheck results [words]` look up others, `add_followup` names similar ones, and closing a follow-up asks for pass or
   fail and what was learned.
@@ -23,7 +23,10 @@
   due when a session starts, and the follow-up guard at the end of a turn. `aftercheck init` adds them to a repo.
   `aftercheck init --private --agents codex,gemini,antigravity` adds them, and the MCP server, to your own settings, so
   they work in every folder. `aftercheck hook` takes `--format codex`, `gemini` or `antigravity`.
-- **`scan` reads Codex and Gemini CLI sessions**, and says which agent each check came from.
+- **`scan` is one list of what your past chats left behind**: things agents left for you, checks they put off, and work that was
+  never pushed or committed. It leaves out checks that are recorded, open or closed, and folds what's probably settled because
+  you've had a newer chat in that project since. It looks back 14 days, and reads two weeks of chats in about 2 seconds instead of 8.
+- **`scan` reads Codex and Gemini CLI sessions**, and says which agent each thing came from.
 - **The board asks the agent you have.** Without Claude Code its button opens Codex, Gemini or Antigravity; `--agent` on
   `board` and `menubar --install` picks one.
 - **A new logo:** a face whose wink is a check mark. It's in the README, the plugin, the board, the menu bar and
