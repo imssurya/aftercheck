@@ -4,7 +4,7 @@
       "command": "npx",
       "args": [
         "--yes",
-        "aftercheck@0.4.0",
+        "aftercheck@0.5.0-beta.1",
         "mcp"
       ]
     }

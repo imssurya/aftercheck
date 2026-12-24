@@ -677,7 +677,7 @@ export function stopGuard(input, env, options) {
         sentence,
         reason: [
             `You told the user to check something later: "${sentence}"`,
-            "Record it as an aftercheck follow-up now, so it comes back when it's due: call the add_followup tool (or run `npx aftercheck add --help`) with a title, a due date, what you expect (with a number if there is one), the change (PR, commit, when it shipped), and a check: `source: agent` for a number you can measure with your tools, or a checklist for what only a person can judge. Then tell the user in one line what you recorded.",
+            "Record it as an aftercheck follow-up now, so it comes back when it's due: call the add_followup tool (or run `npx aftercheck@next add --help`) with a title, a due date, what you expect (with a number if there is one), the change (PR, commit, when it shipped), and a check: `source: agent` for a number you can measure with your tools, or a checklist for what only a person can judge. Then tell the user in one line what you recorded.",
             "If it really doesn't need a follow-up, say so in one line and finish.",
         ].join("\n"),
     };

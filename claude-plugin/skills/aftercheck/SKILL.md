@@ -12,7 +12,7 @@ to measure it, and what to do next.
 ## Record one
 
 When you ship something whose effect shows later, call the `add_followup` tool (or run
-`npx aftercheck add --help` for the CLI). Fill in:
+`npx aftercheck@next add --help` for the CLI). Fill in:
 
 - `title`: what to check, as a short sentence.
 - `due`: when the data will mean something, usually 3 to 7 days after the release (`5d`, or a date).
@@ -24,7 +24,7 @@ When you ship something whose effect shows later, call the `add_followup` tool (
      server). Write `measure` for an agent that hasn't seen this session: where to look, the filters, and what each
      value means. `pass` names the values: `after >= baseline * 0.9`, `resizes_per_day < 50`.
   2. `source: http` for a public page or JSON API: `contains`, `not_contains`, or `json` with `pass: value < 5000`.
-  3. `posthog`, `sentry` or `github` when their keys are set up. `npx aftercheck sources` shows an example of each.
+  3. `posthog`, `sentry` or `github` when their keys are set up. `npx aftercheck@next sources` shows an example of each.
      When a script prints the numbers, put it in `run` (`./measure.sh`).
 - `repeat` (`7d`, `1mo`) and `times`: for "three weekly readings" or "every month". One repeating follow-up, not three.
 - `follows`: the id of the one before it, when this is the next look at the same change.
@@ -49,7 +49,7 @@ The session start lists them. Mention them briefly. If the user wants them check
 Close one with `close_followup` only when the user agrees it is settled. The pass rule gives the result; when there was
 nothing to measure, ask the user whether it passed or failed and set `result`. `dropped` is for a check nobody needs any
 more. In `note`, say what happened with the numbers, and what you learned, in a line or two: later sessions read it. A
-repeating one saves this round and moves to its next date. To push one back: `npx aftercheck snooze <id> 3d`.
+repeating one saves this round and moves to its next date. To push one back: `npx aftercheck@next snooze <id> 3d`.
 
 "What's due in all my projects?": call `list_due` with `all_projects`.
 
