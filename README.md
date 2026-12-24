@@ -16,8 +16,8 @@ Then the session ends and nobody checks. See how often that has happened to you:
 npx aftercheck scan
 ```
 
-It reads the Claude Code sessions on your machine and lists the checks your agent put off and never recorded. Nothing
-is installed, and nothing leaves your machine.
+It reads the Claude Code, Codex and Gemini CLI sessions on your machine and lists the checks your agent put off and
+never recorded. Nothing is installed, and nothing leaves your machine.
 
 aftercheck turns the next one into a file in the repo, next to the change: what should happen, when to look, how to
 measure it, and what to do then. When the day comes, your next agent session tells you, the agent measures it, and the
@@ -29,12 +29,12 @@ rule you wrote before the numbers were in decides whether it passed.
   can check it. No key to set up and no integration to wait for.
 - **The rule decides, not the agent.** The agent records numbers and evidence; the `pass:` rule in the repo turns them
   into pass or fail.
-- **Your agent can't forget.** The follow-up guard (a Claude Code Stop hook) notices when Claude ends a turn with
-  "keep an eye on the error rate for a few days" and nothing recorded, and has it record the follow-up first.
+- **Your agent can't forget.** The follow-up guard (a hook that runs at the end of a turn) notices when the agent stops at
+  "keep an eye on the error rate for a few days" with nothing recorded, and has it record the follow-up first.
 - **In the repo.** One YAML file per follow-up in `.aftercheck/`, reviewed in the PR and committed with the change.
   Nothing lives in an account or a chat history.
-- **Works with your agents.** One `npx aftercheck init` sets up Claude Code, Codex, Cursor, Gemini CLI, Antigravity,
-  Copilot and Devin: instructions, the MCP server and, for Claude Code, the hooks.
+- **Works with your agents.** One `npx aftercheck init` sets up Claude Code, Codex, Gemini CLI and Antigravity with
+  instructions, the MCP server and the hooks, and Cursor, Copilot and Devin with the first two.
 - **Runs without an agent too.** Web pages, JSON APIs, GitHub, PostHog and Sentry checks run in a daily GitHub Action
   that opens an issue with the numbers.
 
@@ -91,28 +91,29 @@ agent's numbers; the evidence is there so a person can.
 
 ## The follow-up guard
 
-Agents promise to check things later all the time. The guard makes the promise stick. It runs when Claude Code is
-about to end a turn. If Claude's last message defers a check ("watch timeout rates over the next few days", "compare
-conversion once it's live", "re-measure on Tuesday") and no follow-up was recorded in that turn, it stops the turn
-once and asks Claude to record one. Claude then calls `add_followup` and tells you what it recorded, or says in one
-line why none is needed.
+Agents promise to check things later all the time. The guard makes the promise stick. It runs when Claude Code, Codex,
+Gemini CLI or Antigravity is about to end a turn. If the agent's last message defers a check ("watch timeout rates over
+the next few days", "compare conversion once it's live", "re-measure on Tuesday") and no follow-up was recorded in that
+turn, it stops the turn once and asks the agent to record one. The agent then calls `add_followup` and tells you what it
+recorded, or says in one line why none is needed.
 
 A replay of a real run (Claude Code with the aftercheck plugin, Haiku, a repo with no instructions about aftercheck):
 
 ![Claude says to watch timeout rates over the next few days; the follow-up guard stops it; Claude records a follow-up due 2026-12-11](https://raw.githubusercontent.com/imssurya/aftercheck/main/docs/guard-demo.svg)
 
 - It only acts in repos that have a `.aftercheck/` folder, or everywhere once you set up
-  [private follow-ups](#every-project-on-your-machine). It stays quiet when Claude scheduled its own return, and lets Claude stop the second time, so it can't loop.
-- It reads Claude's last message and the current turn of the transcript; nothing leaves your machine. It takes about
-  40 ms.
+  [private follow-ups](#every-project-on-your-machine). It stays quiet when Claude scheduled its own return, and lets the
+  agent stop the second time, so it can't loop.
+- It reads the agent's last message and the current turn of its session file; nothing leaves your machine. It takes
+  about 40 ms.
 - `AFTERCHECK_GUARD=off` turns it off. `aftercheck hook stop --verbose` explains a decision.
 - The phrases it looks for are a list in [`src/guard/stop-guard.ts`](src/guard/stop-guard.ts) with a test table;
   missed phrasings are easy first contributions.
-- In [an eval with 160 headless runs](docs/guard-eval.md), when Claude put off a check, a follow-up was recorded in
+- In [an eval with 160 headless Claude Code runs](docs/guard-eval.md), when Claude put off a check, a follow-up was recorded in
   37 of 41 runs with the guard and 20 of 39 without it (Haiku and Sonnet), with no blocks in the control runs.
   `scripts/eval-guard.mjs` re-runs it.
 
-The full plugin and `npx aftercheck init` both install it.
+`npx aftercheck init` installs it, and so does the full plugin for Claude Code.
 
 ## Quick start
 
@@ -149,7 +150,15 @@ npx aftercheck next                # every project in one list: overdue, today, 
 - A repo with its own `.aftercheck/` keeps using it, so teams and the GitHub Action work as before. Everything else goes
   to `~/.aftercheck` (or `AFTERCHECK_HOME`), one folder per project. Git worktrees share their main checkout's.
 - `run`, `done`, `snooze` and `record` find a follow-up by its id from any folder.
-- With the full Claude Code plugin, each session starts with what's due in that project, and names the others once a day.
+- To hear about them when a session starts, and to have new ones recorded, set up your agent once for every folder. Claude
+  Code: [the full plugin](#agents). Codex, Gemini CLI and Antigravity:
+
+  ```sh
+  npx aftercheck init --private --agents codex,gemini,antigravity   # add --dry-run to see the files first
+  ```
+
+  It adds the hooks and the MCP server to your own settings (`~/.codex`, `~/.gemini`) and keeps what's there. Each session
+  then starts with what's due in that project, and names the others once a day.
 - `aftercheck move --private` takes a repo's follow-ups out of it, and `move --repo` puts them back.
 - `aftercheck scan --all-projects --pick` goes through the checks your agent forgot, and records the ones you choose.
 
@@ -162,8 +171,9 @@ npx aftercheck menubar --install   # macOS: a menu bar icon with the count, and 
 
 ![The board: one check two days late above a line marking today, two due today, and what comes later. Each has Ask Claude, Done, Later and Drop buttons.](https://raw.githubusercontent.com/imssurya/aftercheck/main/docs/board.png)
 
-- **Ask Claude** copies a command that opens Claude in the right project and runs that check. **Done**, **Later** and
-  **Drop** do what the commands do.
+- **Ask Claude** copies a command that opens Claude in the right project and runs that check. Without Claude Code the
+  button asks Codex, Gemini or Antigravity, whichever you have; `--agent codex` picks one. **Done**, **Later** and **Drop**
+  do what the commands do.
 - The board only answers on your own machine, needs a random token that changes each time, and never runs a check or a
   command itself.
 - The menu bar app is one Swift file ([`menubar/AftercheckBar.swift`](menubar/AftercheckBar.swift)), compiled on your Mac
@@ -242,22 +252,26 @@ for GA4, Play vitals, Cloudflare, Datadog, Stripe, npm downloads, Slack, Discord
 ## Agents
 
 **`npx aftercheck init`** looks at the repo and sets up each agent it finds. Everything it writes is committed, so the
-whole team gets it, and re-running it changes nothing (or refreshes the guard script):
+whole team gets it, and re-running it changes nothing (or refreshes the guard script). The hooks are two: what's due when
+a session starts, and the follow-up guard at the end of a turn.
 
 | Agent | Found by | Instructions | MCP server | Hooks |
 |---|---|---|---|---|
-| Claude Code | `.claude/`, `CLAUDE.md` | `CLAUDE.md` | `.mcp.json` | due follow-ups at session start; the follow-up guard (`.claude/hooks/aftercheck-guard.mjs`) |
-| Codex | `.codex/` | `AGENTS.md` | `.codex/config.toml` (trusted projects) | |
+| Claude Code | `.claude/`, `CLAUDE.md` | `CLAUDE.md` | `.mcp.json` | `.claude/settings.json` |
+| Codex | `.codex/` | `AGENTS.md` | `.codex/config.toml` (trusted projects) | `.codex/hooks.json`, after you approve them with `/hooks` |
 | Cursor (Grok Build) | `.cursor/`, `.cursorrules` | `AGENTS.md` | `.cursor/mcp.json` | |
-| Gemini CLI | `.gemini/`, `GEMINI.md` | `GEMINI.md` | `.gemini/settings.json` | |
-| Antigravity CLI | `.agents/` | `AGENTS.md` | `.agents/mcp_config.json` | |
+| Gemini CLI | `.gemini/`, `GEMINI.md` | `GEMINI.md` | `.gemini/settings.json` (trusted folders) | `.gemini/settings.json` |
+| Antigravity CLI | `.agents/` | `AGENTS.md` | `.agents/mcp_config.json` | `.agents/hooks.json` |
 | GitHub Copilot | `.github/copilot-instructions.md`, `.github/instructions/` | `AGENTS.md` | `.mcp.json` | |
 | Devin Desktop (Windsurf) | `.devin/`, `.windsurf/`, `.windsurfrules` | `AGENTS.md` | `.devin/mcp_config.json` | |
 
 With no agent files it writes `AGENTS.md`, which most of them read. `--agents claude,cursor` picks agents yourself,
-`--no-hooks` skips the Claude Code hooks (use it if you install the full plugin), `--local` puts them in
+`--no-hooks` skips the hooks (use it if you install the full plugin), `--local` puts Claude Code's in
 `settings.local.json`, and the [instructions](snippets/agents.md) tell agents to record a follow-up instead of only
 saying "check this later". It also adds the daily GitHub workflow when the repo already uses Actions.
+
+A model isn't an agent: Gemini 4 Neon, for example, works through whichever of these you run it in. The ChatGPT chat
+can't use aftercheck, because it only reaches online servers and your follow-ups are files on your machine.
 
 **Claude Code plugins**, for just you rather than the team. Pick one:
 
@@ -278,8 +292,8 @@ saying "check this later". It also adds the daily GitHub workflow when the repo 
   ```
 
 The SessionStart hook prints nothing when nothing is due, never fails a session, and gives a one-line
-`systemMessage` for you plus the details for Claude. `aftercheck hook session-start --format text` prints plain text
-for agents whose hooks add stdout to the context.
+`systemMessage` for you plus the details for the agent. `--format` picks the agent's own shape; `aftercheck hook
+session-start --format text` prints plain text for agents whose hooks add stdout to the context.
 
 **MCP server:** `aftercheck mcp` (stdio), with `add_followup`, `list_due`, `run_check`, `record_result` and
 `close_followup`:
@@ -361,7 +375,7 @@ Every command takes `--json` and `--dir <path to .aftercheck>`. `run` and `repor
 - Errors from APIs are redacted: known key values and token shapes (`phx_…`, `sntrys_…`, `ghp_…`, `Bearer …`) are
   replaced with `[redacted]`.
 - aftercheck sends nothing anywhere except the APIs and pages your checks and notifiers name. There is no telemetry.
-- `scan` reads Claude Code's transcripts on your machine, only when you run it, and prints to your terminal. It isn't
+- `scan` reads your agents' session files on your machine, only when you run it, and prints to your terminal. It isn't
   an MCP tool. Token shapes are redacted.
 - `record` saves evidence in the repo, so keep personal data out of it.
 

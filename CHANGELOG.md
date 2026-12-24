@@ -11,6 +11,13 @@
   has Claude run it. It answers only on your machine, needs a random token, and never runs a check itself.
 - **`aftercheck menubar --install`** (macOS): how many checks are due in the menu bar, the board in a panel, and one
   notification on the morning something is due. Compiled on your Mac from one Swift file.
+- **Codex, Gemini CLI and Antigravity get the hooks too** ([#15](https://github.com/imssurya/aftercheck/issues/15)): what's
+  due when a session starts, and the follow-up guard at the end of a turn. `aftercheck init` adds them to a repo.
+  `aftercheck init --private --agents codex,gemini,antigravity` adds them, and the MCP server, to your own settings, so
+  they work in every folder. `aftercheck hook` takes `--format codex`, `gemini` or `antigravity`.
+- **`scan` reads Codex and Gemini CLI sessions**, and says which agent each check came from.
+- **The board asks the agent you have.** Without Claude Code its button opens Codex, Gemini or Antigravity; `--agent` on
+  `board` and `menubar --install` picks one.
 - **A new logo:** a face whose wink is a check mark. It's in the README, the plugin, the board, the menu bar and
   the Mac app. It winks when you finish a check on the board.
 - **Repeating follow-ups.** `repeat: 7d` (or `2w`, `1mo`) with an optional `times: 3`. Closing a round saves its result and

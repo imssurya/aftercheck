@@ -22,7 +22,7 @@ to take it. [CONTRIBUTING.md](CONTRIBUTING.md) has the step-by-step guide and th
 | [#12](https://github.com/imssurya/aftercheck/issues/12) | Source: EAS Update insights | ★★★ |
 | [#13](https://github.com/imssurya/aftercheck/issues/13) | Source: Datadog | ★★ |
 | [#14](https://github.com/imssurya/aftercheck/issues/14) | Source: Stripe | ★★ |
-| [#15](https://github.com/imssurya/aftercheck/issues/15) | Agent hooks: Codex, Gemini CLI and Antigravity | ★★★ |
+| [#15](https://github.com/imssurya/aftercheck/issues/15) | Agent hooks: Codex, Gemini CLI and Antigravity (done in 0.5.0) | ★★★ |
 
 Every issue shares the same "done when":
 
