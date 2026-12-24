@@ -109,6 +109,8 @@ code { font-family: ui-monospace, monospace; font-size: 0.94em; }
 .button[aria-expanded="true"] { border-color: var(--stamp); color: var(--stamp); }
 .button.main { border-color: var(--stamp); background: var(--stamp); color: var(--on-stamp); }
 .button:disabled { opacity: 0.55; cursor: default; }
+/* In the menu bar panel, "Ask Antigravity" and the other three still fit on one line. */
+@media (max-width: 400px) { .actions .button { padding-inline: 8px; } }
 
 .form { margin-top: 10px; padding-left: 11px; border-left: 2px solid var(--stamp); }
 .form fieldset { margin: 0 0 8px; padding: 0; border: 0; }

@@ -3,7 +3,8 @@ import type { Server } from "node:http";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { askCommand, createBoard, listen } from "../../src/board/server.js";
+import { askCommand, findAskAgent } from "../../src/board/ask.js";
+import { createBoard, listen } from "../../src/board/server.js";
 import type { BoardData } from "../../src/board/server.js";
 import { addFollowup } from "../../src/core/actions.js";
 import { resolveStore } from "../../src/core/store.js";
@@ -62,7 +63,7 @@ beforeEach(async () => {
   await addFollowup(web, { title: "Reading", due: "3d", expect: "Up", repeat: "7d", times: 3 }, TODAY);
   const shop = await resolveStore({ cwd: path.join(base, "shop"), env });
   await addFollowup(shop, { title: "Orders", due: "today", expect: "0 failed" }, TODAY);
-  server = createBoard({ token: TOKEN, env, now: () => NOW, current: shop, assets: { html: "<p>page</p>", css: "p{}", js: "1", icon: "<svg/>" } });
+  server = createBoard({ token: TOKEN, env, now: () => NOW, current: shop, agent: findAskAgent({}, "codex", () => false), assets: { html: "<p>page</p>", css: "p{}", js: "1", icon: "<svg/>" } });
   port = await listen(server);
 });
 
@@ -150,7 +151,34 @@ describe("what the board does", () => {
   });
 });
 
+const SHELL = { PATH: "/usr/bin:/bin", HOME: "/home/dev" };
+
+/** A machine where just these files can be run. */
+function only(...files: string[]): (file: string) => boolean {
+  return (file) => files.includes(file);
+}
+
+describe("findAskAgent", () => {
+  it("picks the first agent that's installed, Claude first", () => {
+    expect(findAskAgent(SHELL, undefined, only("/usr/bin/codex", "/bin/claude"))).toEqual({ id: "claude", name: "Claude", command: "claude" });
+    expect(findAskAgent(SHELL, undefined, only("/usr/bin/gemini", "/bin/codex"))).toMatchObject({ name: "Codex", command: "codex" });
+    expect(findAskAgent(SHELL, undefined, only("/opt/homebrew/bin/gemini"))).toMatchObject({ name: "Gemini", command: "gemini -i" });
+    expect(findAskAgent(SHELL, undefined, only())).toMatchObject({ name: "Claude" });
+  });
+
+  it("uses the whole path for one that isn't on the PATH, and the one that was picked", () => {
+    const app = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex";
+    expect(findAskAgent(SHELL, undefined, only(app)).command).toBe(`'${app}'`);
+    expect(findAskAgent(SHELL, "antigravity", only("/bin/claude", "/home/dev/.gemini/bin/agy")).command).toBe("'/home/dev/.gemini/bin/agy' -i");
+    expect(findAskAgent(SHELL, "gemini", only("/bin/claude")).command).toBe("gemini -i");
+  });
+});
+
 describe("askCommand", () => {
+  it("starts the agent it's given", () => {
+    expect(askCommand({ root: "/work", id: "2026-12-24-x" }, "gemini -i")).toMatch(/^cd '\/work' && gemini -i 'Run the aftercheck follow-up 2026-12-24-x:/);
+  });
+
   it("quotes the folder, and gives no command for odd names", () => {
     expect(askCommand({ root: "/work/it's $HOME", id: "2026-12-24-prices" })).toBe(
       String.raw`cd '/work/it'\''s $HOME' && claude 'Run the aftercheck follow-up 2026-12-24-prices: measure what it asks for, record it, and tell me the result.'`,

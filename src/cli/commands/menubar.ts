@@ -7,14 +7,16 @@ import { fileURLToPath } from "node:url";
 import { parseCommandArgs } from "../args.js";
 import { createContext, packageVersion, relativePath, UsageError } from "../context.js";
 import type { CliIo, CommandContext } from "../context.js";
+import { parseAskAgent } from "./board.js";
 
-const USAGE = `aftercheck menubar --install [--no-login] | --uninstall
+const USAGE = `aftercheck menubar --install [--no-login] [--agent <name>] | --uninstall
 
   A menu bar icon for macOS: how many checks are due, the board in a small panel, and one notification on the morning
   something is due. --install compiles it on your Mac (it needs Apple's command line tools) into ~/Applications, opens
   it, and starts it when you log in.
 
   --no-login    don't start it at login
+  --agent       whom its "Ask" button opens: claude, codex, gemini, antigravity (default: the first of them you have)
   --uninstall   quit it and remove everything --install added
 
   Not on a Mac? \`aftercheck board\` opens the same list in a browser.`;
@@ -124,7 +126,13 @@ export function appInfo(version: string): { [key: string]: PlistValue } {
   };
 }
 
-async function buildApp(context: CommandContext, app: string): Promise<void> {
+interface InstallOptions {
+  atLogin: boolean;
+  /** Whom the "Ask" button opens, when one was picked. */
+  agent?: string;
+}
+
+async function buildApp(context: CommandContext, app: string, agent: string | undefined): Promise<void> {
   const contents = path.join(app, "Contents");
   const resources = path.join(contents, "Resources");
   const executable = path.join(contents, "MacOS", EXECUTABLE);
@@ -135,7 +143,8 @@ async function buildApp(context: CommandContext, app: string): Promise<void> {
   await writeAppIcon(path.join(menubar, "app-icon.png"), path.join(resources, APP_ICON));
   await cp(path.join(menubar, "icon.svg"), path.join(resources, "icon.svg"));
   const home = context.io.env.AFTERCHECK_HOME;
-  await writeFile(path.join(resources, "config.json"), JSON.stringify({ node: await stableNodePath(process.execPath, context.io.env.PATH), ...(home ? { home: path.resolve(home) } : {}) }));
+  const config = { node: await stableNodePath(process.execPath, context.io.env.PATH), home: home && path.resolve(home), agent };
+  await writeFile(path.join(resources, "config.json"), JSON.stringify(config)); // Leaves out what isn't set.
   await copyPackage(path.join(resources, "aftercheck"));
   mustRun("Compiling the app", "xcrun", ["swiftc", "-O", "-swift-version", "5", "-parse-as-library", path.join(menubar, "AftercheckBar.swift"), "-o", executable]);
   // Signed for this Mac only. macOS wants a signature before an app may send notifications.
@@ -162,7 +171,7 @@ async function removeInstalled({ app, agent }: Places): Promise<boolean> {
   return ours === true;
 }
 
-async function install(context: CommandContext, places: Places, atLogin: boolean): Promise<void> {
+async function install(context: CommandContext, places: Places, { atLogin, agent }: InstallOptions): Promise<void> {
   if (!run("xcrun", ["--find", "swiftc"]).ok) {
     throw new UsageError(`Apple's command line tools are missing. Install them with: xcode-select --install\nOr open the same list in a browser: ${context.cli} board`);
   }
@@ -170,7 +179,7 @@ async function install(context: CommandContext, places: Places, atLogin: boolean
   const temp = await mkdtemp(path.join(tmpdir(), "aftercheck-menubar-"));
   try {
     const built = path.join(temp, "Aftercheck.app");
-    await buildApp(context, built);
+    await buildApp(context, built, agent);
     await removeInstalled(places);
     await mkdir(path.dirname(places.app), { recursive: true });
     await cp(built, places.app, { recursive: true });
@@ -190,12 +199,14 @@ export async function menubarCommand(args: string[], io: CliIo): Promise<number>
     install: { type: "boolean" },
     uninstall: { type: "boolean" },
     "no-login": { type: "boolean" },
+    agent: { type: "string" },
   });
   if (values.help) {
     io.stdout(`${USAGE}\n`);
     return 0;
   }
   if (positionals.length > 0 || Boolean(values.install) === Boolean(values.uninstall)) throw new UsageError(USAGE);
+  const agent = parseAskAgent(values.agent);
   const context = await createContext(io, values);
   if (process.platform !== "darwin") throw new UsageError(`The menu bar app is for macOS. This opens the same list in a browser: ${context.cli} board`);
   if (!io.env.HOME) throw new UsageError("Your home folder isn't set (HOME).");
@@ -207,7 +218,7 @@ export async function menubarCommand(args: string[], io: CliIo): Promise<number>
     return 0;
   }
   const atLogin = !values["no-login"];
-  await install(context, places, atLogin);
+  await install(context, places, { atLogin, agent });
   context.out(`${context.style("Installed", "green")} ${relativePath(context, places.app)}. Look for the clock with a checkmark in your menu bar.`);
   context.out(`macOS asks once whether it may send notifications. Missed it? Right-click the icon.${atLogin ? " It starts by itself when you log in." : ""}`);
   context.out(context.style(`Update it by running this again. Remove it: ${context.cli} menubar --uninstall`, "dim"));

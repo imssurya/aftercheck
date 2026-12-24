@@ -13,6 +13,8 @@ struct Config: Decodable {
   let node: String
   /// AFTERCHECK_HOME, when it was set at install.
   let home: String?
+  /// Whom the board's "Ask" button opens, when one was picked.
+  let agent: String?
 }
 
 struct Board: Decodable {
@@ -47,7 +49,7 @@ final class BoardServer {
     let output = Pipe()
     let input = Pipe()
     process.executableURL = URL(fileURLWithPath: config.node)
-    process.arguments = [resources.appendingPathComponent("aftercheck/dist/cli.js").path, "board", "--serve"]
+    process.arguments = [resources.appendingPathComponent("aftercheck/dist/cli.js").path, "board", "--serve"] + (config.agent.map { ["--agent", $0] } ?? [])
     process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
     var environment = ProcessInfo.processInfo.environment
     if let home = config.home { environment["AFTERCHECK_HOME"] = home }

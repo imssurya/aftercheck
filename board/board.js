@@ -99,10 +99,10 @@ async function copy(text) {
   }
 }
 
-async function askClaude(item) {
+async function askAgent(item) {
   try {
     await copy(item.ask);
-    say("Copied. Paste it in a terminal: it opens Claude and runs this check.");
+    say(`Copied. Paste it in a terminal: it opens ${board.agent} and runs this check.`);
   } catch (error) {
     say(error.message, true);
   }
@@ -192,7 +192,7 @@ function check(item) {
   if (isOpen) row.append(details(item));
   if (isDue || isOpen) {
     row.append(make("div", { class: "actions" },
-      item.ask ? make("button", { class: "button main", type: "button", onclick: () => askClaude(item) }, "Ask Claude") : undefined,
+      item.ask ? make("button", { class: "button main", type: "button", onclick: () => askAgent(item) }, `Ask ${board.agent}`) : undefined,
       formButton("done", "Done"), formButton("later", "Later"), formButton("drop", "Drop")));
   }
   if (isOpen && opened.form) row.append(FORMS[opened.form](item));
@@ -234,7 +234,7 @@ function draw() {
     ...drawDays((due) => due >= board.today),
   ];
   if (board.open.length === 0) {
-    parts.push(make("p", { class: "empty" }, "When Claude says “check this in a few days”, aftercheck records it, and it comes up here on that day. Add one yourself with ", make("code", {}, "npx aftercheck add"), "."));
+    parts.push(make("p", { class: "empty" }, "When your agent says “check this in a few days”, aftercheck records it, and it comes up here on that day. Add one yourself with ", make("code", {}, "npx aftercheck add"), "."));
   }
   if (board.closed.length > 0) parts.push(make("h2", {}, "Lately closed"), ...board.closed.map(closedRow));
   if (board.invalid.length > 0) parts.push(make("p", { class: "trouble" }, `Couldn't read ${board.invalid.join(", ")}. Run “npx aftercheck validate” in that project to see why.`));

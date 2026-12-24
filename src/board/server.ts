@@ -17,6 +17,8 @@ import { FollowupNotFoundError } from "../core/store.js";
 import type { Store } from "../core/store.js";
 import type { LoadedFollowup } from "../core/types.js";
 import type { Env } from "../guard/stop-guard.js";
+import { askCommand } from "./ask.js";
+import type { AskAgent } from "./ask.js";
 
 export interface BoardAssets {
   html: string;
@@ -32,6 +34,8 @@ export interface BoardOptions {
   now(): Date;
   /** The project the board was opened from, in case it isn't a known one. */
   current?: Store;
+  /** The agent its "Ask" button opens. */
+  agent: AskAgent;
 }
 
 const HEADERS = {
@@ -76,20 +80,6 @@ function sameToken(given: unknown, token: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-function shellQuote(text: string): string {
-  return `'${text.replaceAll("'", String.raw`'\''`)}'`;
-}
-
-/**
- * The command that opens Claude in the project to run one check. People paste it into a terminal, and folder and file
- * names can come from someone else's repo, so anything unusual gets no command.
- */
-export function askCommand(item: Pick<AgendaItem, "root" | "id">): string | undefined {
-  if (!/^\w[\w.-]*$/.test(item.id) || /\p{Cc}/u.test(item.root)) return undefined;
-  const prompt = `Run the aftercheck follow-up ${item.id}: measure what it asks for, record it, and tell me the result.`;
-  return `cd ${shellQuote(item.root)} && claude ${shellQuote(prompt)}`;
-}
-
 interface BoardItem extends AgendaItem {
   ask?: string;
 }
@@ -100,6 +90,8 @@ export type BoardData = Omit<Agenda, "overdue" | "dueToday" | "thisWeek" | "late
   dueCount: number;
   /** Files that couldn't be read. */
   invalid: string[];
+  /** Whom the button asks: "Claude", "Codex". */
+  agent: string;
 };
 
 async function boardData(options: BoardOptions): Promise<BoardData> {
@@ -108,10 +100,11 @@ async function boardData(options: BoardOptions): Promise<BoardData> {
   const due = [...agenda.overdue, ...agenda.dueToday];
   return {
     today: agenda.today,
-    open: [...due, ...agenda.thisWeek, ...agenda.later].map((item) => ({ ...item, ask: askCommand(item) })),
+    open: [...due, ...agenda.thisWeek, ...agenda.later].map((item) => ({ ...item, ask: askCommand(item, options.agent.command) })),
     dueCount: due.length,
     closed: agenda.closed,
     invalid: agenda.problems.map((problem) => problem.path),
+    agent: options.agent.name,
   };
 }
 
