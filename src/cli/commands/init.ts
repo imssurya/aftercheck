@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createPrivateStore } from "../../core/projects.js";
+import { collectFromSessions } from "../../core/your-turn.js";
 import { placeOf, privateHome, privateProjects } from "../../guard/stop-guard.js";
 import { AGENTS, getAgent } from "../../setup/agents.js";
 import type { AgentId } from "../../setup/agents.js";
@@ -107,18 +108,21 @@ async function initPrivate(context: CommandContext, agents: readonly AgentId[], 
   const plan = await planUserSetup(others, options, env);
   let created = privateProjects(env) === undefined;
   let home = privateHome(env) ?? "";
+  let waiting = 0;
   if (!dryRun) {
     ({ home, created } = await createPrivateStore(env));
     await writeFile(path.join(home, "README.md"), PRIVATE_README, { flag: "wx" }).catch(() => undefined); // Keep an edited one.
     await applySetup(home, plan);
+    waiting = await collectFromSessions(env, context.io.now);
   }
   if (context.json) {
-    context.printJson({ home, created, ...(others.length > 0 ? { dryRun, ...planJson(plan) } : {}) });
+    context.printJson({ home, created, yourTurn: waiting, ...(others.length > 0 ? { dryRun, ...planJson(plan) } : {}) });
     return 0;
   }
   const where = relativePath(context, home);
   const done = dryRun ? "Would create" : "Created";
   context.out(created ? `${context.style(done, "green")} ${where}. Follow-ups ${dryRun ? "would then" : "now"} work in every folder on this machine.` : `${where} is already set up.`);
+  if (waiting > 0) context.out(`Your agents left ${waiting} thing${waiting === 1 ? "" : "s"} for you in the last 14 days: ${context.cli} next`);
   if (others.length > 0) {
     context.out(`\n${context.style("In every folder", "bold")}: ${others.map((agent) => agent.name).join(", ")}${dryRun ? context.style("  [dry run: nothing written]", "yellow") : ""}`);
     printChanges(context, plan.changes.map((item) => ({ ...item, file: relativePath(context, item.file) })));

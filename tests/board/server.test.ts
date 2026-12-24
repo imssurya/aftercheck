@@ -9,6 +9,7 @@ import type { BoardData } from "../../src/board/server.js";
 import { addFollowup } from "../../src/core/actions.js";
 import { resolveStore } from "../../src/core/store.js";
 import type { Store } from "../../src/core/store.js";
+import { saveTurn } from "../../src/guard/stop-guard.js";
 import { tempFolder } from "../helpers/temp.js";
 
 const NOW = new Date("2026-12-24T09:00:00Z");
@@ -128,6 +129,23 @@ describe("what the board does", () => {
     ]);
   });
 
+  it("shows what agents left, and takes it off the list or makes it a check", async () => {
+    const root = path.join(base, "web");
+    const items = [{ kind: "list" as const, text: "Test the upload" }, { kind: "list" as const, text: "Approve the text" }];
+    saveTurn(env, { agent: "codex", session: "s1", root, cwd: root, at: "2026-12-23T09:00:00Z", items });
+    const before = await board();
+    expect(before.dueCount).toBe(2);
+    expect(before.yourTurn).toMatchObject([{ text: "Test the upload", project: "web" }, { text: "Approve the text" }]);
+    expect(before.yourTurn[0]?.reopen).toMatch(/^cd '.*web' && .*codex'? resume s1$/);
+    const [first, second] = before.yourTurn.map(({ id }) => id);
+    expect(await act({ action: "turn-done", id: first })).toMatchObject({ status: 200, message: "Done, off your list." });
+    expect(await act({ action: "turn-later", id: second, until: "3d" })).toMatchObject({ status: 200, message: "Now a check, due 2026-12-27." });
+    expect((await act({ action: "turn-done", id: first })).status).toBe(400);
+    const after = await board();
+    expect(after.yourTurn).toEqual([]);
+    expect(after.open.map(({ title }) => title)).toContain("Approve the text");
+  });
+
   it("closes, moves and drops, and says what to commit", async () => {
     expect(await act({ action: "done", dir: web.dir, id: "2026-12-24-prices", result: "pass", note: " Same " })).toMatchObject({ status: 200, message: "Passed and closed." });
     expect(await act({ action: "done", dir: web.dir, id: "2026-12-24-reading", result: "fail" })).toMatchObject({ message: "Failed. Round 1 saved, next on 2027-01-03." });
@@ -160,7 +178,7 @@ function only(...files: string[]): (file: string) => boolean {
 
 describe("findAskAgent", () => {
   it("picks the first agent that's installed, Claude first", () => {
-    expect(findAskAgent(SHELL, undefined, only("/usr/bin/codex", "/bin/claude"))).toEqual({ id: "claude", name: "Claude", command: "claude" });
+    expect(findAskAgent(SHELL, undefined, only("/usr/bin/codex", "/bin/claude"))).toEqual({ id: "claude", name: "Claude", command: "claude", resume: "claude --resume" });
     expect(findAskAgent(SHELL, undefined, only("/usr/bin/gemini", "/bin/codex"))).toMatchObject({ name: "Codex", command: "codex" });
     expect(findAskAgent(SHELL, undefined, only("/opt/homebrew/bin/gemini"))).toMatchObject({ name: "Gemini", command: "gemini -i" });
     expect(findAskAgent(SHELL, undefined, only())).toMatchObject({ name: "Claude" });

@@ -5,10 +5,12 @@
 import path from "node:path";
 import { MS } from "../core/dates.js";
 import { redact } from "../core/redact.js";
-import { dayDeferredTo, findDeferredCheck, isStrongDeferral } from "../guard/stop-guard.js";
+import { mergeTurns, turnsOf, withoutClosed } from "../core/your-turn.js";
+import type { YourTurnItem } from "../core/your-turn.js";
+import { dayDeferredTo, findDeferredCheck, isStrongDeferral, isTemporary, keywords, placeOf } from "../guard/stop-guard.js";
 import type { Env } from "../guard/stop-guard.js";
 import { readSessions } from "./sessions.js";
-import type { ScanAgent } from "./sessions.js";
+import type { ScanAgent, Session } from "./sessions.js";
 
 export interface DeferredCheck {
   /** ISO time of the prompt that started the turn. */
@@ -36,6 +38,8 @@ export interface ScanResult {
   recorded: number;
   /** Deferred checks with no follow-up recorded then or later in the session, newest first, each listed once. */
   forgotten: DeferredCheck[];
+  /** What the sessions of the last 14 days left for the user when they ended, newest first. */
+  yourTurn: YourTurnItem[];
 }
 
 export interface ScanOptions {
@@ -44,24 +48,20 @@ export interface ScanOptions {
   /** Only sessions started in this folder or below it. Leave out for every project. */
   root?: string;
   since: Date;
+  now?: Date;
 }
 
-const TEMP = /^(?:\/private)?\/(?:tmp|var\/folders)\//;
+/** The git repo a folder is in, or the folder itself. A worktree belongs to its main checkout. */
+function projectOf(cwd: string): string {
+  const place = placeOf(cwd);
+  return place.mainCheckout ?? place.root;
+}
 
 function isInside(folder: string, root: string): boolean {
   const relative = path.relative(root, folder);
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
 }
 
-/** Words too common in these sentences to tell two checks apart. */
-const COMMON = new Set(
-  "about after again around before check checked checking date days from have into keep last later look more next once over recheck same should still that them then there they this today tomorrow until watch week weeks when will with your january february march april june july august september october november december".split(" "),
-);
-
-function keywords(sentence: string): Set<string> {
-  const words = sentence.toLowerCase().match(/[a-z]{4,}/g) ?? [];
-  return new Set(words.map((word) => word.replace(/s$/, "")).filter((word) => !COMMON.has(word)));
-}
 
 /** The same check said twice: for the same day with a word in common, or in nearly the same words. */
 function isRepeat(a: DeferredCheck, b: DeferredCheck): boolean {
@@ -88,13 +88,16 @@ function withoutRepeats(found: readonly DeferredCheck[]): DeferredCheck[] {
 }
 
 export async function scan(options: ScanOptions): Promise<ScanResult> {
-  const result: ScanResult = { sessions: 0, agents: {}, turns: 0, recorded: 0, forgotten: [] };
-  for (const { agent, id, turns } of await readSessions(options)) {
+  const result: ScanResult = { sessions: 0, agents: {}, turns: 0, recorded: 0, forgotten: [], yourTurn: [] };
+  const looked: Session[] = [];
+  for (const session of await readSessions(options)) {
+    const { agent, id, turns } = session;
     const cwd = turns[0]?.cwd ?? "";
     // Folder names are ambiguous ("a-b" or "a/b"), so the session's own folder decides.
-    if (options.root === undefined ? TEMP.test(cwd) : !isInside(cwd, options.root)) continue;
+    if (options.root === undefined ? isTemporary(cwd) : !isInside(cwd, options.root)) continue;
     const recent = turns.filter((turn) => Date.parse(turn.at) >= options.since.getTime());
     if (recent.length === 0) continue;
+    looked.push(session);
     result.sessions += 1;
     result.agents[agent] = (result.agents[agent] ?? 0) + 1;
     result.turns += recent.length;
@@ -119,6 +122,9 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
     }
   }
   result.forgotten = withoutRepeats(result.forgotten.toSorted((a, b) => b.at.localeCompare(a.at)));
+  const turns = turnsOf(looked, projectOf).map((turn) => ({ ...turn, items: turn.items.map((item) => ({ ...item, text: redact(item.text) })) }));
+  const waiting = await withoutClosed(mergeTurns(turns, options.now ?? new Date()), options.env);
+  result.yourTurn = waiting.map((item) => ({ ...item, project: path.basename(item.root) }));
   return result;
 }
 

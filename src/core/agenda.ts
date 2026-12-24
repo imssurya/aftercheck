@@ -1,7 +1,7 @@
 /** One list of follow-ups across projects, for `aftercheck next`, the MCP server and the board. */
 import path from "node:path";
 import type { Env } from "../guard/stop-guard.js";
-import { addDays } from "./dates.js";
+import { addDays, localDate } from "./dates.js";
 import { listProjects } from "./projects.js";
 import type { Project, ProjectFollowups } from "./projects.js";
 import { repeatText } from "./repeat.js";
@@ -9,6 +9,8 @@ import type { FollowupResult } from "./schema.js";
 import { loadFollowups } from "./store.js";
 import type { FileProblem, Store } from "./store.js";
 import type { LoadedFollowup } from "./types.js";
+import { loadYourTurn } from "./your-turn.js";
+import type { YourTurnItem } from "./your-turn.js";
 
 export interface AgendaItem {
   project: string;
@@ -39,6 +41,8 @@ export interface ClosedItem {
 
 export interface Agenda {
   today: string;
+  /** What agents left for the user, newest first. */
+  yourTurn: YourTurnItem[];
   overdue: AgendaItem[];
   dueToday: AgendaItem[];
   /** Due in the next 7 days. */
@@ -58,7 +62,7 @@ function closedItems(project: string, { id, data }: LoadedFollowup): ClosedItem[
   return [...rounds, { project, id, title: data.title, closed: data.closed ?? data.due, result: data.result, note: data.note }];
 }
 
-export function buildAgenda(projects: readonly ProjectFollowups[], today: string): Agenda {
+export function buildAgenda(projects: readonly ProjectFollowups[], today: string, yourTurn: YourTurnItem[] = []): Agenda {
   const open = projects
     .flatMap(({ name, store, followups }) =>
       followups
@@ -83,6 +87,7 @@ export function buildAgenda(projects: readonly ProjectFollowups[], today: string
   const since = addDays(today, -RECENT);
   return {
     today,
+    yourTurn,
     overdue: open.filter((item) => item.due < today),
     dueToday: open.filter((item) => item.due === today),
     thisWeek: open.filter((item) => item.due > today && item.due <= weekEnd),
@@ -106,7 +111,8 @@ export async function loadProject(project: Project): Promise<ProjectFollowups> {
   return { ...project, ...(await loadFollowups(project.store)) };
 }
 
-export async function loadAgenda(env: Env, today: string, current?: Store): Promise<Agenda> {
+export async function loadAgenda(env: Env, now: Date, current?: Store): Promise<Agenda> {
   const projects = await knownProjects(env, current);
-  return buildAgenda(await Promise.all(projects.map(loadProject)), today);
+  const [followups, yourTurn] = await Promise.all([Promise.all(projects.map(loadProject)), loadYourTurn({ env, now, projects })]);
+  return buildAgenda(followups, localDate(now), yourTurn);
 }

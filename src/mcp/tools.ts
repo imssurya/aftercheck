@@ -11,6 +11,9 @@ import { changeSchema, formatIssues, repeatSchema, resultSchema, withoutNulls } 
 import { findFollowup, FollowupNotFoundError, loadFollowups, resolveStore } from "../core/store.js";
 import type { Store } from "../core/store.js";
 import type { LoadedFollowup } from "../core/types.js";
+import { closeTurnItem, isTurnId, loadYourTurn, sourceText } from "../core/your-turn.js";
+import type { YourTurnItem } from "../core/your-turn.js";
+import { turnRoot } from "../guard/stop-guard.js";
 import { NOTIFIERS } from "../notifiers/index.js";
 import { checkSchema } from "../sources/index.js";
 import type { McpTool, ToolResult } from "./protocol.js";
@@ -60,7 +63,7 @@ const recordInputSchema = z.strictObject({
 });
 
 const closeInputSchema = z.strictObject({
-  id: z.string().min(1).describe("The follow-up id, or a unique part of it."),
+  id: z.string().min(1).describe("The follow-up id, or a unique part of it. An id that starts with turn- takes that thing off the user's list."),
   note: z.string().optional().describe("What happened, with the numbers. Saved in the file."),
   result: resultSchema
     .optional()
@@ -105,9 +108,15 @@ function agendaSection(heading: string, items: readonly AgendaItem[]): string[] 
   return [`${heading}:`, ...items.map((item) => `- [${item.project}] ${item.id}: ${item.title} (${item.due}${item.repeats ? `, ${item.repeats}` : ""})`)];
 }
 
+function yourTurnSection(items: readonly YourTurnItem[], today: string): string[] {
+  if (items.length === 0) return [];
+  return ["Waiting for the user (left by earlier sessions, private to this machine):", ...items.map((item) => `- [${item.project}] ${item.id}: ${item.text} (${sourceText(item, today)})`)];
+}
+
 function agendaText(agenda: Agenda): string {
   const closed = agenda.closed.map((item) => `- [${item.project}] ${item.id}: ${item.result ?? "done"} on ${item.closed}${item.note ? `, ${item.note}` : ""}`);
   const lines = [
+    ...yourTurnSection(agenda.yourTurn, agenda.today),
     ...agendaSection("Overdue", agenda.overdue),
     ...agendaSection("Due today", agenda.dueToday),
     ...agendaSection("In the next 7 days", agenda.thisWeek),
@@ -127,6 +136,7 @@ export function createTools(environment: ToolEnvironment): McpTool[] {
     resolveStore({ cwd: environment.env.CLAUDE_PROJECT_DIR ?? environment.cwd, dir: environment.env.AFTERCHECK_DIR, env: environment.env, forNew });
   const storeOf = async (id: string): Promise<Store> => storeWith(await store(), id, environment.env);
   const today = (): string => localDate(environment.now());
+  const turnOptions = (): { env: ToolEnvironment["env"]; now: Date } => ({ env: environment.env, now: environment.now() });
 
   return [
     {
@@ -150,22 +160,25 @@ export function createTools(environment: ToolEnvironment): McpTool[] {
     },
     {
       name: "list_due",
-      description: "List open follow-ups that are due today or overdue (optionally also upcoming ones), with what each expects.",
+      description:
+        "List open follow-ups that are due today or overdue (optionally also upcoming ones), with what each expects, and what earlier sessions left for the user to do or answer. Use it for \"what's waiting for me?\" too.",
       inputSchema: inputSchema(listInputSchema),
       annotations: { title: "List due follow-ups", readOnlyHint: true, openWorldHint: false },
       call: (args) =>
         safely(async () => {
           const input = parseArgs(listInputSchema, args);
-          if (input.all_projects) return { text: agendaText(await loadAgenda(environment.env, today(), await store())) };
+          if (input.all_projects) return { text: agendaText(await loadAgenda(environment.env, environment.now(), await store())) };
           const { followups, problems } = await loadFollowups(await store());
           const day = today();
           const picked = input.all_open
             ? followups.filter((item) => item.data.status === "open")
             : dueFollowups(followups, day, input.within_days ?? 0);
           const lines = picked.map((item) => describe(item, day));
+          const root = turnRoot(environment.env.CLAUDE_PROJECT_DIR ?? environment.cwd, environment.env);
+          const waiting = yourTurnSection(root === undefined ? [] : await loadYourTurn({ ...turnOptions(), root }), day);
           const warning = problems.length > 0 ? `\n(${problems.length} follow-up file(s) are invalid: run \`aftercheck validate\`.)` : "";
           const text = picked.length > 0 ? `${picked.length} follow-up(s), today is ${day}:\n${lines.join("\n")}${warning}` : `Nothing is due (today is ${day}).${warning}`;
-          return { text };
+          return { text: [text, ...waiting].join("\n") };
         }),
     },
     {
@@ -211,6 +224,7 @@ export function createTools(environment: ToolEnvironment): McpTool[] {
       call: (args) =>
         safely(async () => {
           const { id, note, result } = parseArgs(closeInputSchema, args);
+          if (isTurnId(id)) return { text: `Off the user's list: ${(await closeTurnItem(id, turnOptions())).text}` };
           const where = await storeOf(id);
           const closed = await closeFollowup(where, id, { today: today(), note, result });
           const { status, history, due } = closed.data;

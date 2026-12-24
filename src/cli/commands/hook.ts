@@ -2,12 +2,14 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { dueFollowups } from "../../core/actions.js";
 import { loadProjects } from "../../core/projects.js";
-import { HOOK_FORMATS, hookOutput, parseInput, privateHome, stopGuard } from "../../guard/stop-guard.js";
+import { endTurn, HOOK_FORMATS, hookOutput, isTemporary, MENTIONED_FILE, parseInput, privateHome, turnRoot, turnsMentioned } from "../../guard/stop-guard.js";
 import type { HookFormat } from "../../guard/stop-guard.js";
 import { parseCommandArgs } from "../args.js";
 import { createContext, UsageError } from "../context.js";
 import type { CliIo, CommandContext } from "../context.js";
 import { whenText } from "../../core/dates.js";
+import { loadYourTurn, shortTitle, sourceText } from "../../core/your-turn.js";
+import type { YourTurnItem } from "../../core/your-turn.js";
 import { summarize } from "./list.js";
 import type { FollowupSummary } from "./list.js";
 
@@ -31,16 +33,19 @@ export interface SessionStartInput {
   invalidFiles: number;
   isPrivate: boolean;
   elsewhere: readonly DueElsewhere[];
+  /** What earlier sessions left for the user in this project. */
+  yourTurn?: readonly YourTurnItem[];
 }
 
 function elsewhereText(elsewhere: readonly DueElsewhere[]): string {
   return elsewhere.map(({ project, count }) => `${project} (${count})`).join(", ");
 }
 
-export function sessionStartMessage({ due, today, cli, invalidFiles, isPrivate, elsewhere }: SessionStartInput): SessionStartMessage {
-  const count = `${due.length} follow-up${due.length === 1 ? " is" : "s are"} due`;
-  const titles = due.map((item) => `"${item.title}" (${whenText(item.due, today)})`).join("; ");
-  const lines = [`aftercheck: ${count} in this ${isPrivate ? "project" : "repo"} (today is ${today}):`];
+/** How many of the things left for the user the one-line reminder names. */
+const NAMED = 3;
+
+function dueLines({ due, today, isPrivate }: SessionStartInput): string[] {
+  const lines = [`aftercheck: ${dueCount(due)} in this ${isPrivate ? "project" : "repo"} (today is ${today}):`];
   for (const item of due) {
     const checks = item.checks.length > 0 ? `checks: ${item.checks.join(", ")}` : "no checks (a reminder)";
     lines.push(`- ${item.id}: "${item.title}", ${whenText(item.due, today)}; ${checks}${item.owner ? `; owner ${item.owner}` : ""}`);
@@ -48,18 +53,53 @@ export function sessionStartMessage({ due, today, cli, invalidFiles, isPrivate, 
     if (item.if_pass) lines.push(`  If it passes: ${item.if_pass}`);
     if (item.if_fail) lines.push(`  If it fails: ${item.if_fail}`);
   }
-  if (elsewhere.length > 0) lines.push(`Also due in other projects: ${elsewhereText(elsewhere)}. \`${cli} next\` lists them; leave them unless the user asks.`);
-  if (invalidFiles > 0) lines.push(`(${invalidFiles} follow-up file(s) are invalid; \`${cli} validate\` shows why.)`);
-  lines.push(
-    "",
+  return lines;
+}
+
+function dueCount(due: readonly FollowupSummary[]): string {
+  return `${due.length} follow-up${due.length === 1 ? " is" : "s are"} due`;
+}
+
+function dueAdvice({ isPrivate, cli }: SessionStartInput): string[] {
+  return [
     "Tell the user about these early in the session, in a sentence or two.",
     `If they want, run the checks (\`${cli} run <id>\`, or the run_check MCP tool) and report the numbers and pass/fail.`,
     "For an agent check, measure what it asks for with your tools and save it with record_result (or `record`), with the evidence; never a guess.",
     `Close one only when the user agrees it is settled: \`${cli} done <id> --note "what happened"\` (or close_followup)${isPrivate ? "" : ", then commit the file"}.`,
     `To push one back: \`${cli} snooze <id> 3d\`.`,
-  );
-  const others = elsewhere.length > 0 ? `. Also due: ${elsewhereText(elsewhere)}` : "";
-  return { banner: `aftercheck: ${count}: ${titles}${others}`, context: lines.join("\n") };
+  ];
+}
+
+function turnLines(items: readonly YourTurnItem[], { today, cli }: SessionStartInput): string[] {
+  if (items.length === 0) return [];
+  return [
+    "aftercheck: earlier sessions in this project left these for the user:",
+    ...items.map((item) => `- ${item.id}: ${item.text} (${sourceText(item, today)})`),
+    "Mention them in one sentence; don't start on them unless the user asks. When the user says one is done, or you can see that it is, " +
+      `take it off the list: \`${cli} done <id>\` (or close_followup). They're private: don't copy them into the repo.`,
+  ];
+}
+
+function turnBanner(items: readonly YourTurnItem[]): string {
+  const named = items.slice(0, NAMED).map(({ text }) => `"${shortTitle(text)}"`).join("; ");
+  const more = items.length > NAMED ? `; and ${items.length - NAMED} more` : "";
+  return `${items.length} thing${items.length === 1 ? " is" : "s are"} waiting for you here: ${named}${more}`;
+}
+
+export function sessionStartMessage(input: SessionStartInput): SessionStartMessage {
+  const { due, today, cli, invalidFiles, elsewhere, yourTurn = [] } = input;
+  const lines = due.length > 0 ? dueLines(input) : [];
+  if (due.length > 0 && elsewhere.length > 0) lines.push(`Also due in other projects: ${elsewhereText(elsewhere)}. \`${cli} next\` lists them; leave them unless the user asks.`);
+  if (due.length > 0 && invalidFiles > 0) lines.push(`(${invalidFiles} follow-up file(s) are invalid; \`${cli} validate\` shows why.)`);
+  if (due.length > 0) lines.push("", ...dueAdvice(input));
+  if (due.length > 0 && yourTurn.length > 0) lines.push("");
+  lines.push(...turnLines(yourTurn, input));
+  const banner = [
+    due.length > 0 ? `${dueCount(due)}: ${due.map((item) => `"${item.title}" (${whenText(item.due, today)})`).join("; ")}` : undefined,
+    yourTurn.length > 0 ? turnBanner(yourTurn) : undefined,
+    due.length > 0 && elsewhere.length > 0 ? `Also due: ${elsewhereText(elsewhere)}` : undefined,
+  ];
+  return { banner: `aftercheck: ${banner.filter(Boolean).join(". ")}`, context: lines.join("\n") };
 }
 
 async function dueElsewhere(context: CommandContext): Promise<DueElsewhere[]> {
@@ -81,22 +121,34 @@ async function isFirstToday(context: CommandContext): Promise<boolean> {
   return true;
 }
 
+/** What earlier sessions left for the user here, once a day. */
+async function yourTurnHere(context: CommandContext, cwd: string): Promise<YourTurnItem[]> {
+  const { env, now } = context.io;
+  const home = privateHome(env);
+  const root = turnRoot(cwd, env);
+  if (!home || !root) return [];
+  const mentioned = turnsMentioned(env);
+  if (mentioned[root] === context.today) return [];
+  const items = await loadYourTurn({ env, now, root });
+  if (items.length > 0) await writeFile(path.join(home, MENTIONED_FILE), `${JSON.stringify({ ...mentioned, [root]: context.today }, null, 2)}\n`);
+  return items;
+}
+
 interface DueMessage {
   banner: string;
   context?: string;
 }
-
-const TEMP = /^(?:\/private)?\/(?:tmp|var\/folders)\//;
 
 /** What to say at the start of a session, for the person and (when something is due here) the agent. */
 async function dueMessage(context: CommandContext, cwd: string): Promise<DueMessage | undefined> {
   const { followups, problems } = await context.load();
   const due = dueFollowups(followups, context.today).map((item) => summarize(item, context.today));
   const elsewhere = await dueElsewhere(context);
-  if (due.length > 0) {
-    return sessionStartMessage({ due, today: context.today, cli: context.cli, invalidFiles: problems.length, isPrivate: context.store.isPrivate, elsewhere });
+  const yourTurn = await yourTurnHere(context, cwd);
+  if (due.length > 0 || yourTurn.length > 0) {
+    return sessionStartMessage({ due, today: context.today, cli: context.cli, invalidFiles: problems.length, isPrivate: context.store.isPrivate, elsewhere, yourTurn });
   }
-  if (elsewhere.length === 0 || TEMP.test(cwd) || !(await isFirstToday(context))) return undefined;
+  if (elsewhere.length === 0 || isTemporary(cwd) || !(await isFirstToday(context))) return undefined;
   return { banner: `aftercheck: due in other projects: ${elsewhereText(elsewhere)}. See them with \`${context.cli} next\`.` };
 }
 
@@ -134,14 +186,16 @@ export async function hookCommand(args: string[], io: CliIo): Promise<number> {
         "aftercheck hook session-start [--format claude|codex|gemini|antigravity|text]",
         "aftercheck hook stop [--format claude|codex|gemini|antigravity] [--verbose]",
         "",
-        "  session-start: for an agent's SessionStart hook. Prints nothing when nothing is due.",
+        "  session-start: for an agent's SessionStart hook. Says what's due and, once a day, what earlier sessions left for",
+        "    the user in this project. Prints nothing when there's nothing to say.",
         "    claude (default), codex, gemini: JSON with a line for the person and the details for the agent.",
         "    antigravity: JSON with the details for the agent. All but claude and text read the hook's JSON on stdin.",
         "    text: plain text, for agents whose hooks add stdout to the context.",
         "  stop: the follow-up guard, for the hook at the end of a turn (reads the hook's JSON on stdin). When the",
         "    agent's last message defers a check (\"watch the error rate for a few days\") and no follow-up was",
         "    recorded in that turn, it asks the agent to record one. Only in repos with .aftercheck/, or everywhere",
-        "    once private follow-ups are set up; AFTERCHECK_GUARD=off turns it off.",
+        "    once private follow-ups are set up; AFTERCHECK_GUARD=off turns it off. It also keeps what the message leaves for",
+        "    the user (\"Waiting on you: …\") for `aftercheck next`, in ~/.aftercheck; AFTERCHECK_YOUR_TURN=off turns that off.",
         "    --verbose says why it did or didn't step in (on stderr).",
         "",
       ].join("\n"),
@@ -153,7 +207,7 @@ export async function hookCommand(args: string[], io: CliIo): Promise<number> {
   const format = parseFormat(values.format, event);
   if (event === "stop" && format !== "text") {
     try {
-      const decision = stopGuard(parseInput(await io.readStdin()), io.env, { cwd: io.cwd, now: io.now, format });
+      const decision = endTurn(parseInput(await io.readStdin()), io.env, { cwd: io.cwd, now: io.now, format });
       io.stdout(hookOutput(decision, format));
       const asked = format === "claude" ? "asked Claude" : "asked the agent";
       if (values.verbose) io.stderr(`aftercheck guard: ${decision.block ? `${asked} to record "${decision.sentence}"` : decision.why}\n`);

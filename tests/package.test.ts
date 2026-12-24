@@ -111,6 +111,7 @@ describe("package and integration files", () => {
         cwd: repo,
         input: JSON.stringify({ last_assistant_message: "Check it in 5 days.", cwd: repo }),
         encoding: "utf8",
+        env: { PATH: process.env.PATH ?? "" }, // Not the follow-ups of whoever runs the tests.
       }).stdout;
       expect(viaCopy).toContain('"decision":"block"');
       expect(run("All done.")).toBe("");

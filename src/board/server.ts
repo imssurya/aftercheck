@@ -17,7 +17,9 @@ import { FollowupNotFoundError } from "../core/store.js";
 import type { Store } from "../core/store.js";
 import type { LoadedFollowup } from "../core/types.js";
 import type { Env } from "../guard/stop-guard.js";
-import { askCommand } from "./ask.js";
+import { closeTurnItem, loadYourTurn, postponeTurnItem } from "../core/your-turn.js";
+import type { YourTurnItem } from "../core/your-turn.js";
+import { askCommand, resumeCommand } from "./ask.js";
 import type { AskAgent } from "./ask.js";
 
 export interface BoardAssets {
@@ -53,6 +55,8 @@ const actSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("done"), dir: z.string(), id: z.string(), result: resultSchema.optional(), note: z.string().optional() }),
   z.strictObject({ action: z.literal("later"), dir: z.string(), id: z.string(), until: z.string() }),
   z.strictObject({ action: z.literal("drop"), dir: z.string(), id: z.string(), note: z.string().optional() }),
+  z.strictObject({ action: z.literal("turn-done"), id: z.string() }),
+  z.strictObject({ action: z.literal("turn-later"), id: z.string(), until: z.string() }),
 ]);
 
 type Act = z.output<typeof actSchema>;
@@ -84,7 +88,13 @@ interface BoardItem extends AgendaItem {
   ask?: string;
 }
 
-export type BoardData = Omit<Agenda, "overdue" | "dueToday" | "thisWeek" | "later" | "problems"> & {
+interface BoardTurn extends YourTurnItem {
+  /** The command that reopens the chat it came from. */
+  reopen?: string;
+}
+
+export type BoardData = Omit<Agenda, "yourTurn" | "overdue" | "dueToday" | "thisWeek" | "later" | "problems"> & {
+  yourTurn: BoardTurn[];
   open: BoardItem[];
   /** How many are overdue or due today: the number in the menu bar. */
   dueCount: number;
@@ -96,10 +106,15 @@ export type BoardData = Omit<Agenda, "overdue" | "dueToday" | "thisWeek" | "late
 
 async function boardData(options: BoardOptions): Promise<BoardData> {
   const projects = await knownProjects(options.env, options.current);
-  const agenda = buildAgenda(await Promise.all(projects.map(loadProject)), localDate(options.now()));
+  const [followups, yourTurn] = await Promise.all([
+    Promise.all(projects.map(loadProject)),
+    loadYourTurn({ env: options.env, now: options.now(), projects }),
+  ]);
+  const agenda = buildAgenda(followups, localDate(options.now()), yourTurn);
   const due = [...agenda.overdue, ...agenda.dueToday];
   return {
     today: agenda.today,
+    yourTurn: agenda.yourTurn.map((item) => ({ ...item, reopen: resumeCommand(item, options.env) })),
     open: [...due, ...agenda.thisWeek, ...agenda.later].map((item) => ({ ...item, ask: askCommand(item, options.agent.command) })),
     dueCount: due.length,
     closed: agenda.closed,
@@ -122,6 +137,14 @@ function doneMessage({ data }: LoadedFollowup): string {
 }
 
 async function act(input: Act, options: BoardOptions): Promise<string> {
+  if (input.action === "turn-done") {
+    await closeTurnItem(input.id, { env: options.env, now: options.now() });
+    return "Done, off your list.";
+  }
+  if (input.action === "turn-later") {
+    const check = await postponeTurnItem(input.id, input.until, { env: options.env, now: options.now() });
+    return `Now a check, due ${check.data.due}.`;
+  }
   // The folder must be one we listed: a request can't point us at another one.
   const project = (await knownProjects(options.env, options.current)).find(({ store }) => store.dir === input.dir);
   if (!project) throw new RequestError(404, "That project isn't on the board any more.");

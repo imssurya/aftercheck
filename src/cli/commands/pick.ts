@@ -9,13 +9,12 @@ import { rememberRepo } from "../../core/projects.js";
 import { errorMessage } from "../../core/redact.js";
 import { resolveStore } from "../../core/store.js";
 import type { Store } from "../../core/store.js";
+import { shortTitle } from "../../core/your-turn.js";
 import { privateHome, privateProjects } from "../../guard/stop-guard.js";
 import type { Env } from "../../guard/stop-guard.js";
 import type { DeferredCheck } from "../../scan/scan.js";
 import { relativePath, UsageError } from "../context.js";
 import type { CommandContext } from "../context.js";
-
-const TITLE_LENGTH = 100;
 
 /** A fingerprint, so the sentences themselves aren't written down again. */
 function fingerprint(item: DeferredCheck): string {
@@ -42,11 +41,6 @@ async function readAnswers(env: Env): Promise<Set<string>> {
 export async function withoutAnswered(found: readonly DeferredCheck[], env: Env): Promise<DeferredCheck[]> {
   const answered = await readAnswers(env);
   return found.filter((item) => !answered.has(fingerprint(item)));
-}
-
-function shortTitle(sentence: string): string {
-  if (sentence.length <= TITLE_LENGTH) return sentence;
-  return `${sentence.slice(0, TITLE_LENGTH).replace(/\s+\S*$/, "")}…`;
 }
 
 /** The project the check came from. A folder that's gone (an old worktree) falls back to the current one. */

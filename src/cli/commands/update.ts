@@ -4,6 +4,7 @@ import { resultSchema } from "../../core/schema.js";
 import type { FollowupResult } from "../../core/schema.js";
 import type { Store } from "../../core/store.js";
 import type { LoadedFollowup } from "../../core/types.js";
+import { closeTurnItem, isTurnId, postponeTurnItem } from "../../core/your-turn.js";
 import { parseCommandArgs } from "../args.js";
 import { createContext, savedHint, UsageError } from "../context.js";
 import type { CliIo, CommandContext } from "../context.js";
@@ -18,6 +19,14 @@ function printClosed(context: CommandContext, store: Store, closed: LoadedFollow
   context.out(`${context.style(what, "green")} ${closed.id}${outcome && result !== "dropped" ? `: ${outcome}` : note ? `: ${note}` : ""}`);
   if (round) context.out(`Next: ${data.due}. To stop repeating it: ${context.cli} drop ${closed.id}`);
   context.out(context.style(savedHint(context, store, closed.path, " so everyone sees it's done"), "dim"));
+}
+
+/** Takes something off "Your turn". */
+async function closeTurn(context: CommandContext, id: string): Promise<number> {
+  const item = await closeTurnItem(id, { env: context.io.env, now: context.io.now });
+  if (context.json) context.printJson(item);
+  else context.out(`${context.style("Off your list", "green")}: ${item.text}`);
+  return 0;
 }
 
 function parseResult(text: string | undefined): FollowupResult | undefined {
@@ -36,6 +45,7 @@ export async function dropCommand(args: string[], io: CliIo): Promise<number> {
   const [ref] = positionals;
   if (!ref || positionals.length > 1) throw new UsageError('Usage: aftercheck drop <id> [--note "…"]');
   const context = await createContext(io, values);
+  if (isTurnId(ref)) return closeTurn(context, ref);
   const store = await storeWith(context.store, ref, io.env);
   const dropped = await closeFollowup(store, ref, { today: context.today, note: values.note, result: "dropped" });
   if (context.json) context.printJson({ id: dropped.id, path: dropped.path, followup: dropped.data });
@@ -58,6 +68,7 @@ export async function doneCommand(args: string[], io: CliIo): Promise<number> {
         "  The result comes from the pass rule when an agent check was recorded; --result sets it otherwise.",
         "  A repeating follow-up saves this round and moves to its next date.",
         "  Closes a follow-up (status: done), or with --item ticks checklist items (numbered as `run` shows them).",
+        "  With an id from \"Your turn\" (turn-…), takes it off that list.",
         "",
       ].join("\n"),
     );
@@ -66,6 +77,7 @@ export async function doneCommand(args: string[], io: CliIo): Promise<number> {
   const [ref] = positionals;
   if (!ref || positionals.length > 1) throw new UsageError('Usage: aftercheck done <id> [--note "…"] [--item <n>]');
   const context = await createContext(io, values);
+  if (isTurnId(ref)) return closeTurn(context, ref);
   const store = await storeWith(context.store, ref, io.env);
 
   if (values.item && values.item.length > 0) {
@@ -97,12 +109,18 @@ export async function doneCommand(args: string[], io: CliIo): Promise<number> {
 export async function snoozeCommand(args: string[], io: CliIo): Promise<number> {
   const { values, positionals } = parseCommandArgs(args, {});
   if (values.help) {
-    io.stdout("aftercheck snooze <id> <when>\n\n  Moves the due date: YYYY-MM-DD, tomorrow, or from today: 3d, 1w.\n");
+    io.stdout("aftercheck snooze <id> <when>\n\n  Moves the due date: YYYY-MM-DD, tomorrow, or from today: 3d, 1w.\n  With an id from \"Your turn\" (turn-…), makes it a check for that day.\n");
     return 0;
   }
   const [ref, until] = positionals;
   if (!ref || !until || positionals.length > 2) throw new UsageError("Usage: aftercheck snooze <id> <when>  (e.g. 3d or 2026-12-20)");
   const context = await createContext(io, values);
+  if (isTurnId(ref)) {
+    const created = await postponeTurnItem(ref, until, { env: io.env, now: io.now });
+    if (context.json) context.printJson({ id: created.id, path: created.path, followup: created.data });
+    else context.out(`Now a check, due ${created.data.due}: ${created.id}`);
+    return 0;
+  }
   const snoozed = await snoozeFollowup(await storeWith(context.store, ref, io.env), ref, { until, today: context.today });
   if (context.json) {
     context.printJson({ id: snoozed.id, due: snoozed.data.due });

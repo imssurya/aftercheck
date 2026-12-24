@@ -6,6 +6,9 @@
  * error rate for a few days") and no follow-up was recorded in that turn, it stops the
  * turn once and asks the agent to record one with aftercheck.
  *
+ * It also keeps what the agent left for the user ("Waiting on you: test it on a phone") in the private store, for the
+ * "Your turn" list. That never stops a turn.
+ *
  * This file must stay dependency-free (node: built-ins only, no imports from the rest
  * of src/): `npm run build` copies its compiled JS into the Claude Code plugin as
  * claude-plugin/scripts/stop-guard.mjs, which runs at the end of every turn (~50 ms).
@@ -13,7 +16,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 /** The agents whose hooks we answer, as `--format` names them. */
@@ -116,6 +119,12 @@ export function saysRecorded(text) {
             return true;
     }
     return false;
+}
+/** Words too common in these sentences to tell two checks apart. */
+const COMMON = new Set("about after again around before check checked checking date days from have into keep last later look more next once over recheck same should still that them then there they this today tomorrow until watch week weeks when will with your january february march april june july august september october november december".split(" "));
+export function keywords(sentence) {
+    const words = sentence.toLowerCase().match(/[a-z]{4,}/g) ?? [];
+    return new Set(words.map((word) => word.replace(/s$/, "")).filter((word) => !COMMON.has(word)));
 }
 const MAX_QUOTE = 220;
 /** The message as sentences, without code blocks, quotes or list markers. */
@@ -421,15 +430,14 @@ export function findFollowupDir(start, env = {}) {
         current = parent;
     }
 }
-/** Outside git, a folder belongs to the nearest folder above it that has private follow-ups. */
-function privateDirFor(projects, place) {
-    const own = privateDir(projects, place.mainCheckout ?? place.root);
+/** The project a folder belongs to. Outside git that's the nearest folder above it with private follow-ups. */
+function projectRoot(projects, place) {
+    const own = place.mainCheckout ?? place.root;
     if (place.isGit)
         return own;
     for (let current = place.root;; current = path.dirname(current)) {
-        const candidate = privateDir(projects, current);
-        if (existsSync(candidate))
-            return candidate;
+        if (existsSync(privateDir(projects, current)))
+            return current;
         if (path.dirname(current) === current)
             return own;
     }
@@ -447,32 +455,66 @@ export function followupPlace(start, env) {
     if (shared && existsSync(shared))
         return { dir: shared, isPrivate: false };
     const projects = privateProjects(env);
-    return projects ? { dir: privateDirFor(projects, place), isPrivate: true } : undefined;
+    return projects ? { dir: privateDir(projects, projectRoot(projects, place)), isPrivate: true } : undefined;
+}
+/** What a follow-up file says at a glance, without parsing the YAML. */
+function peek(file) {
+    const text = readFileSync(file, "utf8");
+    return {
+        due: /^due:\s*["']?(\d{4}-\d{2}-\d{2})/m.exec(text)?.[1],
+        isOpen: !/^status:\s*["']?done/m.test(text),
+        text: [...text.matchAll(/^(?:title|expect):.*$/gm)].map(([line]) => line.replace(/^\w+:/, "")).join(" "),
+    };
+}
+/** Every follow-up file on this machine that aftercheck knows of. */
+function followupFiles(env) {
+    const projects = privateProjects(env);
+    if (!projects)
+        return [];
+    const dirs = [...readdirSync(projects).map((name) => path.join(projects, name)), ...knownRepos(env).map((root) => path.join(root, ".aftercheck"))];
+    return dirs.flatMap(filesIn);
+}
+function filesIn(dir) {
+    try {
+        return readdirSync(dir)
+            .filter((name) => /\.ya?ml$/.test(name))
+            .map((name) => path.join(dir, name));
+    }
+    catch {
+        return [];
+    }
 }
 /** A quick look, without parsing, at whether any private follow-up may be due. Keeps session start fast when nothing is. */
 export function mayBeDue(env, now) {
-    const projects = privateProjects(env);
-    if (!projects)
-        return false;
     const today = isoDay(localDay(now));
     const isDue = (file) => {
-        const text = readFileSync(file, "utf8");
-        const due = /^due:\s*["']?(\d{4}-\d{2}-\d{2})/m.exec(text)?.[1];
-        return due !== undefined && due <= today && !/^status:\s*["']?done/m.test(text);
+        const { due, isOpen } = peek(file);
+        return isOpen && due !== undefined && due <= today;
     };
-    const dirs = [...readdirSync(projects).map((name) => path.join(projects, name)), ...knownRepos(env).map((root) => path.join(root, ".aftercheck"))];
-    return dirs.some((dir) => {
-        try {
-            return readdirSync(dir).some((name) => /\.ya?ml$/.test(name) && isDue(path.join(dir, name)));
-        }
-        catch {
-            return false;
-        }
-    });
+    return followupFiles(env).some(isDue);
 }
-/** Whether a session in this folder may need a reminder: it has its own follow-ups, or a private one may be due. */
+/** Which day each project's "Your turn" was last brought up in a new session, by the project's folder. */
+export function turnsMentioned(env) {
+    try {
+        const parsed = JSON.parse(readFileSync(path.join(privateHome(env) ?? "", MENTIONED_FILE), "utf8"));
+        return isRecord(parsed) ? Object.fromEntries(Object.entries(parsed).map(([root, day]) => [root, stringOf(day)])) : {};
+    }
+    catch {
+        return {};
+    }
+}
+export const MENTIONED_FILE = "last-your-turn.json";
+/** Did an agent leave something for the user in this project, that no session has brought up today? */
+function hasNewTurn(cwd, env, now) {
+    const dir = yourTurnDir(env);
+    const root = dir && existsSync(dir) ? turnRoot(cwd, env) : undefined;
+    if (!dir || !root || turnsMentioned(env)[root] === isoDay(localDay(now)))
+        return false;
+    return readdirSync(dir).some((name) => readTurnFile(path.join(dir, name))?.root === root);
+}
+/** Whether a session in this folder may need a reminder: its own follow-ups, a private one that may be due, or something left for the user. */
 export function shouldRemind(cwd, env, now) {
-    return followupPlace(cwd, env)?.isPrivate === false || mayBeDue(env, now);
+    return followupPlace(cwd, env)?.isPrivate === false || mayBeDue(env, now) || hasNewTurn(cwd, env, now);
 }
 /** Repos with their own `.aftercheck/` that aftercheck has seen on this machine, kept in the private store. */
 export function knownRepos(env) {
@@ -488,16 +530,41 @@ export function knownRepos(env) {
     }
 }
 function changedSince(dir, since) {
-    try {
-        return readdirSync(dir)
-            .filter((name) => /\.ya?ml$/.test(name))
-            .some((name) => statSync(path.join(dir, name)).mtimeMs >= since.getTime());
-    }
-    catch {
+    return filesIn(dir).some((file) => (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) >= since.getTime());
+}
+/** Words that only say which day or which check: "28 December: your first check is due". */
+const NAMES_NO_CHECK = new RegExp(String.raw `^(?:${MONTH}|${WEEKDAY}|first|real|your|comes?)$`, "i");
+/**
+ * Is the sentence about a check that's already recorded: open, for the day it names, and about the same thing? In another
+ * project it takes more to be sure. A sentence that only says something is due ("28 December: your first check is due")
+ * reports a check, and asks for none.
+ */
+function isRecordedFor(sentence, dir, env, now) {
+    const day = dayDeferredTo(sentence, now);
+    if (day === undefined)
         return false;
-    }
+    const words = [...keywords(sentence)].filter((word) => !NAMES_NO_CHECK.test(word));
+    const onlyReports = words.length === 0 && /\bdue\b/i.test(sentence);
+    return [...new Set([...filesIn(dir), ...followupFiles(env)])].some((file) => {
+        try {
+            const { due, isOpen, text } = peek(file);
+            if (!isOpen || due !== day)
+                return false;
+            const known = keywords(text);
+            return onlyReports || words.filter((word) => known.has(word)).length >= (path.dirname(file) === dir ? 1 : 2);
+        }
+        catch {
+            return false;
+        }
+    });
 }
 const FALLBACK_WINDOW_MS = 15 * 60 * 1000;
+/** The folder the session is in. */
+function folderOf(input, env, { cwd, format = "claude" }) {
+    // Another agent started from inside Claude Code inherits its variables, but not its project.
+    const project = format === "claude" ? env.CLAUDE_PROJECT_DIR : undefined;
+    return project ?? input.cwd ?? cwd;
+}
 export function stopGuard(input, env, options) {
     const format = options.format ?? "claude";
     if (input.skip)
@@ -506,9 +573,7 @@ export function stopGuard(input, env, options) {
         return { block: false, why: "Claude is already continuing after a stop hook" };
     if ((env.AFTERCHECK_GUARD ?? "").toLowerCase() === "off")
         return { block: false, why: "AFTERCHECK_GUARD=off" };
-    // Another agent started from inside Claude Code inherits its variables, but not its project.
-    const project = format === "claude" ? env.CLAUDE_PROJECT_DIR : undefined;
-    const dir = followupPlace(project ?? input.cwd ?? options.cwd, env)?.dir;
+    const dir = followupPlace(folderOf(input, env, { ...options, format }), env)?.dir;
     if (!dir)
         return { block: false, why: "this project has no .aftercheck/ folder" };
     let turn = { recorded: false, scheduled: false };
@@ -531,6 +596,8 @@ export function stopGuard(input, env, options) {
     const since = turn.startedAt ?? new Date(options.now.getTime() - FALLBACK_WINDOW_MS);
     if (changedSince(dir, since))
         return { block: false, why: "a follow-up file changed in this turn" };
+    if (isRecordedFor(sentence, dir, env, options.now))
+        return { block: false, why: "an open follow-up is already due that day" };
     return {
         block: true,
         sentence,
@@ -540,6 +607,207 @@ export function stopGuard(input, env, options) {
             "If it really doesn't need a follow-up, say so in one line and finish.",
         ].join("\n"),
     };
+}
+/** What only the user can give: "waiting for your OK", not "waiting for your build to finish". */
+const ANSWER = String.raw `(?:answers?|approval|attention|call|choice|confirmation|decisions?|feedback|go-ahead|hands?|help|input|OK|okay|reply|review|sign-?off|signature|test|word|words|yes)`;
+/** Words before it: "Two things are still …", "What's still …", "Open questions …". */
+const WAITING_LEAD = String.raw `(?:(?:still|now|also|and|currently|all|only|open|that|which|what(?:['’]?s| is| are)?|it(?:['’]s| is)?|(?:the |these |those )?(?:[\w-]+ )?(?:things?|items?|steps?|points?|questions?|decisions?)|is|are|left|remaining|ready)\s+)*`;
+/** A line that introduces what the user has to do. */
+const WAITING_HEADING = new RegExp(String.raw `^${WAITING_LEAD}(?:waiting (?:on|for) (?:you\b|your ${ANSWER}\b)|left (?:for|to) you\b|on your side\b|needs? (?:you\b|your ${ANSWER}\b)|your (?:turn|part|call|to-?dos?)\b|for you\b|only you can\b|you(?:['’]ll)? (?:still )?(?:need|have) to (?!know|remember|understand|be aware)\w*)[^.!?]{0,70}$`, "i");
+const NOTHING = /\b(?:nothing|none|no|not|never|don['’]t|isn['’]t|aren['’]t|won['’]t)\b/i;
+/** A question that only keeps the chat going. */
+const SMALL_TALK = /^(?:anything else|what(?:['’]s| is) next|what (?:would|do) you (?:like|want)(?: me)? to (?:do|work on)(?: next)?\??$|how can I help|what can I|does (?:that|this) (?:help|make sense)|ready)/i;
+const LIST_LINE = /^(\s*)(?:[-*+•]|\d+[.)])\s+(.*)$/;
+const DONE_ITEM = /^(?:\[x\]|~~|✅|☑)/i;
+const MAX_ITEMS = 12;
+const MAX_ITEM = 240;
+const GIST = 150;
+/** Markdown as someone reads it. */
+function readable(text) {
+    return text
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/\*\*|__|`/g, "")
+        .replace(/(^|[\s(])[*_](\S(?:[^*_]*\S)?)[*_](?=$|[\s).,:;!?])/g, "$1$2")
+        .replace(/^#+\s*/, "")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+/** The part of a list item that says what to do: its first sentence, with the next ones while it stays short, up to what it asks. */
+function gist(item) {
+    let text = "";
+    for (const sentence of sentencesOf(readable(item))) {
+        const longer = text ? `${text} ${sentence}` : sentence;
+        if (text && longer.length > (sentence.endsWith("?") ? MAX_ITEM : GIST))
+            break;
+        text = longer;
+        if (sentence.endsWith("?"))
+            break;
+    }
+    return text.length > MAX_ITEM ? `${text.slice(0, MAX_ITEM).replace(/\s+\S*$/, "")}…` : text;
+}
+/** The top-level items of the list that starts right after `index`, or a table's first column. */
+function itemsAfter(lines, index) {
+    const items = [];
+    let indent;
+    let cells;
+    for (const line of lines.slice(index + 1)) {
+        if (line.trim() === "")
+            continue;
+        const [, space = "", text = ""] = LIST_LINE.exec(line) ?? [];
+        if (text && !cells) {
+            indent ??= space.length;
+            if (space.length <= indent)
+                items.push(text);
+        }
+        else if (line.trimStart().startsWith("|") && indent === undefined) {
+            const row = line.split("|").slice(1).map((cell) => cell.trim());
+            // The rows after |---|; a first column that only counts is skipped.
+            if (/^:?-+:?$/.test(row[0] ?? ""))
+                cells = [];
+            else if (cells)
+                items.push((/^\d*\.?$/.test(row[0] ?? "") ? row[1] : row[0]) ?? "");
+        }
+        else if (indent === undefined || !/^\s/.test(line))
+            break;
+    }
+    return items.map((item) => item.replace(/^\[ \]\s*/, "")).filter((item) => item !== "" && !DONE_ITEM.test(item));
+}
+/** The question a message ends on, if it needs an answer. */
+function lastQuestion(prose) {
+    const last = prose.trimEnd().split("\n").at(-1) ?? "";
+    // The last item of a list is one of its options or points.
+    if (LIST_LINE.test(last) || last.startsWith("|") || last.startsWith(">"))
+        return undefined;
+    const question = sentencesOf(readable(last)).at(-1) ?? "";
+    return question.endsWith("?") && !SMALL_TALK.test(question) && question.length <= MAX_ITEM ? question : undefined;
+}
+/** What a message leaves for the user: the items under a "Waiting on you" heading, and the question it ends on. */
+export function findYourTurn(message) {
+    const prose = message.replace(/```[\s\S]*?(?:```|$)/g, "");
+    const lines = prose.split("\n");
+    const found = [];
+    lines.forEach((line, index) => {
+        if (LIST_LINE.test(line) || /^\s*[>|]/.test(line))
+            return;
+        const [heading = "", ...rest] = readable(line).split(/:(?=\s|$)/);
+        if (!WAITING_HEADING.test(heading.trim()) || NOTHING.test(heading))
+            return;
+        const said = rest.join(":").trim();
+        const items = said ? [said] : itemsAfter(lines, index);
+        found.push(...items.map((text) => ({ kind: "list", text: gist(text) })));
+    });
+    const question = lastQuestion(prose);
+    if (question && !found.some(({ text }) => text.includes(question)))
+        found.push({ kind: "question", text: question });
+    return found.filter(({ text }) => text !== "" && !(NOTHING.test(text) && text.length < 30)).slice(0, MAX_ITEMS);
+}
+/** Token shapes worth hiding even when we don't know the exact value. */
+const TOKEN_PATTERNS = [
+    /\bph[xc]_[A-Za-z0-9_-]{8,}/g, // PostHog keys
+    /\bsntry[su]_[A-Za-z0-9_=+/-]{8,}/g, // Sentry auth tokens
+    /\bgh[pousr]_[A-Za-z0-9]{16,}/g, // GitHub tokens
+    /\bgithub_pat_[A-Za-z0-9_]{16,}/g,
+    /\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g, // OpenAI, Anthropic, Stripe
+    /\b(?:npm|sbp|sb_secret|sb_publishable|glpat|xox[abeprs])[-_][A-Za-z0-9_-]{10,}/g, // npm, Supabase, GitLab, Slack
+    /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, // AWS
+    /\bAIza[A-Za-z0-9_-]{30,}/g, // Google
+    /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?/g, // JSON web tokens
+    /\b(Bearer|Token)\s+[A-Za-z0-9._~+/=-]{8,}/gi,
+];
+const REPLACEMENT = "[redacted]";
+/** Hides API keys: the ones given, and anything that looks like one. */
+export function redact(text, secrets = []) {
+    let result = text;
+    for (const secret of secrets) {
+        if (secret.length >= 4)
+            result = result.split(secret).join(REPLACEMENT);
+    }
+    for (const pattern of TOKEN_PATTERNS) {
+        result = result.replace(pattern, (match) => /^(bearer|token)\s/i.test(match) ? `${match.split(/\s+/)[0] ?? ""} ${REPLACEMENT}` : REPLACEMENT);
+    }
+    return result;
+}
+/** Folders that tests and one-off runs use. */
+const TEMPORARY = /^(?:\/private)?\/(?:tmp|var\/folders)\//;
+export function isTemporary(folder) {
+    return TEMPORARY.test(folder);
+}
+/** Where "Your turn" is kept, once `aftercheck init --private` has made the private store. Nothing when it's turned off. */
+export function yourTurnDir(env) {
+    if ((env.AFTERCHECK_YOUR_TURN ?? "").toLowerCase() === "off")
+        return undefined;
+    const projects = privateProjects(env);
+    return projects ? path.join(path.dirname(projects), "your-turn") : undefined;
+}
+/** The project a session in this folder belongs to, for "Your turn". Nothing for a throwaway folder. */
+export function turnRoot(cwd, env) {
+    const projects = privateProjects(env);
+    if (!projects || (isTemporary(cwd) && !isTemporary(projects)))
+        return undefined;
+    return projectRoot(projects, placeOf(cwd));
+}
+function turnFile(dir, agent, session) {
+    return path.join(dir, `${agent}-${session.replace(/[^\w-]/g, "").slice(0, 80)}.json`);
+}
+/** Saves what a session left for the user, in place of what it left before. Only this account can read the file. */
+export function saveTurn(env, turn) {
+    const dir = yourTurnDir(env);
+    if (!dir)
+        return;
+    const file = turnFile(dir, turn.agent, turn.session);
+    if (turn.items.length === 0) {
+        rmSync(file, { force: true });
+        return;
+    }
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const items = turn.items.map(({ kind, text }) => ({ kind, text: redact(text) }));
+    // Written next to it and moved into place, so a list is never read half-written.
+    const draft = `${file}.${process.pid}`;
+    writeFileSync(draft, `${JSON.stringify({ ...turn, items }, null, 2)}\n`, { mode: 0o600 });
+    renameSync(draft, file);
+}
+export function readTurnFile(file) {
+    try {
+        const parsed = JSON.parse(readFileSync(file, "utf8"));
+        if (!isRecord(parsed) || !Array.isArray(parsed.items))
+            return undefined;
+        const agent = HOOK_FORMATS.find((known) => known === parsed.agent);
+        const items = parsed.items.filter(isRecord).map(({ kind, text }) => ({ kind: kind === "question" ? "question" : "list", text: stringOf(text) }));
+        const turn = { session: stringOf(parsed.session), root: stringOf(parsed.root), cwd: stringOf(parsed.cwd), at: stringOf(parsed.at) };
+        return agent && turn.root && dateOf(turn.at) ? { agent, ...turn, items } : undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
+/** Keeps what this turn left for the user. It takes the place of what the session's turn before it left. */
+function collectTurn(input, env, options) {
+    const { format = "claude", now } = options;
+    const dir = yourTurnDir(env);
+    if (!dir || !input.session || input.skip)
+        return;
+    const cwd = folderOf(input, env, options);
+    const root = turnRoot(cwd, env);
+    if (!root)
+        return;
+    const message = input.last_assistant_message ?? (input.transcript_path ? readTurn(readFileSync(input.transcript_path, "utf8"), format).lastText : undefined);
+    let items = findYourTurn(message ?? "");
+    if (input.stop_hook_active === true) {
+        // A hook sent the agent back, and its second answer is often one line. What the first one listed still counts.
+        const before = readTurnFile(turnFile(dir, format, input.session))?.items ?? [];
+        items = [...before, ...items.filter((item) => !before.some(({ text }) => text === item.text))].slice(0, MAX_ITEMS);
+    }
+    saveTurn(env, { agent: format, session: input.session, root, cwd, at: now.toISOString(), items });
+}
+/** The end of a turn: keeps what the agent left for the user, and says whether it still has to record a check. */
+export function endTurn(input, env, options) {
+    try {
+        collectTurn(input, env, options);
+    }
+    catch {
+        // The list is a help, never a reason to disturb a session.
+    }
+    return stopGuard(input, env, options);
 }
 /** Each agent's word for "don't stop yet". */
 const KEEP_GOING = { claude: "block", codex: "block", gemini: "deny", antigravity: "continue" };
@@ -578,6 +846,7 @@ export function parseInput(raw) {
         stop_hook_active: parsed.stop_hook_active === true || parsed.continuationActive === true,
         last_assistant_message: text("last_assistant_message") ?? text("prompt_response"),
         transcript_path: text("transcript_path") ?? text("transcriptPath"),
+        session: text("session_id") ?? text("conversationId"),
         cwd: text("cwd") || folders.find((folder) => typeof folder === "string"),
         skip: skipReason(parsed),
     };
@@ -610,7 +879,7 @@ async function main(args) {
             startSession(raw, format, args.slice(flag + 2));
             return;
         }
-        const decision = stopGuard(parseInput(raw), process.env, { cwd: process.cwd(), now: new Date(), format });
+        const decision = endTurn(parseInput(raw), process.env, { cwd: process.cwd(), now: new Date(), format });
         process.stdout.write(hookOutput(decision, format));
     }
     catch {

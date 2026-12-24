@@ -3,6 +3,7 @@ import path from "node:path";
 import { daysAgo, scan } from "../../scan/scan.js";
 import type { DeferredCheck, ScanResult } from "../../scan/scan.js";
 import type { ScanAgent } from "../../scan/sessions.js";
+import { privateProjects } from "../../guard/stop-guard.js";
 import { parseCommandArgs } from "../args.js";
 import { createContext, UsageError } from "../context.js";
 import type { CliIo, CommandContext } from "../context.js";
@@ -10,7 +11,8 @@ import { pick, withoutAnswered } from "./pick.js";
 
 const USAGE = `aftercheck scan [--days 30] [--all-projects] [--all] [--json]
 
-  Finds checks your agent put off in past sessions ("keep an eye on the error rate") and never recorded.
+  Finds checks your agent put off in past sessions ("keep an eye on the error rate") and never recorded, and what
+  the chats of the last 14 days left for you ("Waiting on you: test it on a phone").
   Reads the Claude Code, Codex and Gemini CLI sessions on this machine; nothing is sent anywhere.
 
   --days <n>        How far back to look (default 30)
@@ -65,6 +67,20 @@ function printFound(context: CommandContext, found: readonly DeferredCheck[], wi
     ].filter(Boolean);
     context.out(context.style(`              ${facts.join(", ")}`, "dim"));
   }
+}
+
+function printWaiting(context: CommandContext, { yourTurn }: ScanResult, withProject: boolean, all: boolean): void {
+  if (yourTurn.length === 0) return;
+  const shown = all ? yourTurn : yourTurn.slice(0, SHOWN);
+  context.out("");
+  context.out(context.style(`${plural(yourTurn.length, "thing")} your agents left for you in the last 14 days.`, "bold"));
+  for (const item of shown) {
+    context.out(`- ${item.at.slice(0, 10)}  ${item.text}`);
+    const reopen = item.from && item.from.agent !== "antigravity" ? `${AGENTS[item.from.agent].resume} ${item.from.session}` : undefined;
+    context.out(context.style(`              ${[withProject ? item.project : undefined, reopen].filter(Boolean).join(", ")}`, "dim"));
+  }
+  if (shown.length < yourTurn.length) context.out(`\n${yourTurn.length - shown.length} more: add --all to see them.`);
+  if (!privateProjects(context.io.env)) context.out(`\nTo keep this list up to date for every project: ${context.cli} init --private`);
 }
 
 async function review(context: CommandContext, likely: readonly DeferredCheck[], count: number): Promise<number> {
@@ -135,6 +151,7 @@ export async function scanCommand(args: string[], io: CliIo): Promise<number> {
     env: io.env,
     root: allProjects ? undefined : repoRoot(io.cwd),
     since: daysAgo(io.now, days),
+    now: io.now,
   });
   if (values.review !== undefined) {
     const likely = result.forgotten.filter((item) => item.confidence === "likely");
@@ -146,6 +163,9 @@ export async function scanCommand(args: string[], io: CliIo): Promise<number> {
     return pick(context, picked, allProjects);
   }
   if (context.json) context.printJson({ days, ...result });
-  else printSummary(context, result, days, { all: values.all ?? false, allProjects });
+  else {
+    printSummary(context, result, days, { all: values.all ?? false, allProjects });
+    printWaiting(context, result, allProjects, values.all ?? false);
+  }
   return 0;
 }
