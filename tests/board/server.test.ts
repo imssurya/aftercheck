@@ -62,7 +62,7 @@ beforeEach(async () => {
   await addFollowup(web, { title: "Reading", due: "3d", expect: "Up", repeat: "7d", times: 3 }, TODAY);
   const shop = await resolveStore({ cwd: path.join(base, "shop"), env });
   await addFollowup(shop, { title: "Orders", due: "today", expect: "0 failed" }, TODAY);
-  server = createBoard({ token: TOKEN, env, now: () => NOW, current: shop, assets: { html: "<p>page</p>", css: "p{}", js: "1" } });
+  server = createBoard({ token: TOKEN, env, now: () => NOW, current: shop, assets: { html: "<p>page</p>", css: "p{}", js: "1", icon: "<svg/>" } });
   port = await listen(server);
 });
 
@@ -86,6 +86,12 @@ describe("who can use the board", () => {
     }
     expect((await ask("POST", "/api/act", { headers: { "x-aftercheck-token": "nope" }, body: { action: "drop", dir: web.dir, id: "2026-12-24-prices" } })).status).toBe(401);
     expect((await board()).open).toHaveLength(3);
+  });
+
+  it("shows its own logo, and no pictures from anywhere else", async () => {
+    const icon = await ask("GET", "/icon.svg", { headers: { "x-aftercheck-token": "" } });
+    expect([icon.status, icon.body, icon.headers["content-type"]]).toEqual([200, "<svg/>", "image/svg+xml; charset=utf-8"]);
+    expect(String(icon.headers["content-security-policy"]).split("; ")).toContain("img-src 'self'");
   });
 
   it("refuses other sites, even with the token", async () => {

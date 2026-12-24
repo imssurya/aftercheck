@@ -36,6 +36,15 @@ describe("package and integration files", () => {
     expect(json("claude-plugin/.claude-plugin/plugin.json").icon).toBe("assets/icon.png");
   });
 
+  it("uses one logo everywhere", () => {
+    expect(read("board/icon.svg")).toBe(read("docs/icon.svg"));
+    for (const file of ["claude-plugin/assets/icon.png", "menubar/app-icon.png"]) {
+      const png = readFileSync(new URL(`../${file}`, import.meta.url));
+      // Width, height and colour type 6, which has transparency.
+      expect([file, png.readUInt32BE(16), png.readUInt32BE(20), png[25]]).toEqual([file, 1024, 1024, 6]);
+    }
+  });
+
   it("has a valid Claude Code plugin and marketplace", () => {
     expect(json("claude-plugin/.claude-plugin/plugin.json")).toMatchObject({ name: "aftercheck" });
     const hooks = JSON.stringify(json("claude-plugin/hooks/hooks.json"));

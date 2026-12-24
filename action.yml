@@ -2,7 +2,7 @@ name: aftercheck follow-ups
 description: Run the follow-ups that are due and open or update one GitHub issue per follow-up, with the numbers and pass/fail.
 branding:
   icon: check-circle
-  color: green
+  color: purple
 
 inputs:
   version:

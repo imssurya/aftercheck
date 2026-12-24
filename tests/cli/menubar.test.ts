@@ -1,7 +1,7 @@
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { plist, stableNodePath } from "../../src/cli/commands/menubar.js";
+import { appInfo, plist, stableNodePath } from "../../src/cli/commands/menubar.js";
 import { runCli } from "../helpers/cli.js";
 import { tempFolder } from "../helpers/temp.js";
 
@@ -29,6 +29,10 @@ describe("aftercheck menubar", () => {
     expect(await stableNodePath(real, path.join(base, "other"))).toBe(real);
     await writeFile(path.join(base, "other/node"), "changed");
     expect(await stableNodePath(real, undefined)).toBe(real);
+  });
+
+  it("names the app's icon", () => {
+    expect(plist(appInfo("1.2.3"))).toContain("<key>CFBundleIconFile</key><string>icon.icns</string>");
   });
 
   it("writes property lists with the text escaped", () => {

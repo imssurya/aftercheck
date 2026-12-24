@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="724" height="684" viewBox="150 170 724 684">
+  <!-- The logo in one colour, for the menu bar. The eye and the wink are holes in one path, because macOS draws the edges of an SVG mask roughly. -->
+  <path transform="rotate(-6 512 512)" fill-rule="evenodd" d="M 432 212 H 592 A 260 260 0 0 1 852 472 V 552 A 260 260 0 0 1 592 812 H 432 A 260 260 0 0 1 172 552 V 472 A 260 260 0 0 1 432 212 Z M 310 496 A 58 70 0 0 1 426 496 A 58 70 0 0 1 310 496 Z M 571.7 470.3 L 615.5 514.1 L 722.0 388.8 A 42 42 0 0 1 786.0 443.2 L 650.0 603.2 A 42 42 0 0 1 588.3 605.7 L 512.3 529.7 A 42 42 0 0 1 571.7 470.3 Z"/>
+</svg>

@@ -113,10 +113,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, WKN
   private let morning = 9
   private var notificationsAreOff = false
 
-  func applicationDidFinishLaunching(_ notification: Notification) {
-    let image = NSImage(systemSymbolName: "clock.badge.checkmark", accessibilityDescription: nil)
+  /// Our logo in one colour. As a template, macOS draws it dark or light to suit the menu bar.
+  private static func icon() -> NSImage? {
+    let logo = Bundle.main.url(forResource: "icon", withExtension: "svg").flatMap { NSImage(contentsOf: $0) }
+    if let logo, logo.size.height > 0 { logo.size = NSSize(width: 16 * logo.size.width / logo.size.height, height: 16) }
+    let image = logo ?? NSImage(systemSymbolName: "clock.badge.checkmark", accessibilityDescription: nil)
     image?.isTemplate = true
-    item.button?.image = image
+    return image
+  }
+
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    item.button?.image = Self.icon()
     item.button?.imagePosition = .imageLeading
     item.button?.action = #selector(clicked)
     item.button?.target = self

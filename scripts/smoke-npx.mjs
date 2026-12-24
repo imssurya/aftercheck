@@ -32,7 +32,10 @@ try {
       "examples/github-workflow.yml",
       "claude-plugin/scripts/stop-guard.mjs",
       "board/index.html",
+      "board/icon.svg",
       "menubar/AftercheckBar.swift",
+      "menubar/icon.svg",
+      "menubar/app-icon.png",
     ]) {
       if (!files.includes(needed)) throw new Error(`${needed} is missing from the package`);
     }

@@ -22,6 +22,7 @@ export interface BoardAssets {
   html: string;
   css: string;
   js: string;
+  icon: string;
 }
 
 export interface BoardOptions {
@@ -36,7 +37,7 @@ export interface BoardOptions {
 const HEADERS = {
   "cache-control": "no-store",
   "content-security-policy":
-    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "cross-origin-resource-policy": "same-origin",
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
@@ -182,11 +183,12 @@ function isOurHost(request: IncomingMessage): boolean {
 async function answer(request: IncomingMessage, response: ServerResponse, options: BoardOptions): Promise<void> {
   if (!isOurHost(request)) throw new RequestError(403, "This board only answers on this machine.");
   const route = `${request.method} ${request.url?.split("?")[0]}`;
-  const { html, css, js } = options.assets;
+  const { html, css, js, icon } = options.assets;
   // The page itself holds no data, so it needs no token: that's in the address after the #, which browsers never send.
   if (route === "GET /") send(response, 200, "text/html", html);
   else if (route === "GET /board.css") send(response, 200, "text/css", css);
   else if (route === "GET /board.js") send(response, 200, "text/javascript", js);
+  else if (route === "GET /icon.svg") send(response, 200, "image/svg+xml", icon);
   else await answerApi(request, response, route, options);
 }
 

@@ -49,6 +49,7 @@ export async function boardCommand(args: string[], io: CliIo): Promise<number> {
       html: await packageFile("board/index.html"),
       css: await packageFile("board/board.css"),
       js: await packageFile("board/board.js"),
+      icon: await packageFile("board/icon.svg"),
     },
   });
   let port: number;

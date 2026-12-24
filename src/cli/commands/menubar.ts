@@ -21,6 +21,7 @@ const USAGE = `aftercheck menubar --install [--no-login] | --uninstall
 
 const BUNDLE_ID = "io.github.imssurya.aftercheck.menubar";
 const EXECUTABLE = "AftercheckBar";
+const APP_ICON = "icon.icns";
 /** What the app needs to run the board without npm or a network. */
 const PACKAGE_FILES = ["package.json", "dist", "board"];
 const DEPENDENCIES = ["yaml", "zod"];
@@ -88,30 +89,55 @@ async function copyPackage(target: string): Promise<void> {
   }
 }
 
+/** The app's icon at every size macOS asks for, from one picture. sips and iconutil come with macOS. */
+async function writeAppIcon(picture: string, target: string): Promise<void> {
+  const folder = await mkdtemp(path.join(tmpdir(), "aftercheck-icon-"));
+  const iconset = path.join(folder, "icon.iconset");
+  try {
+    await mkdir(iconset);
+    for (const size of [16, 32, 128, 256, 512]) {
+      for (const scale of [1, 2]) {
+        const pixels = String(size * scale);
+        const file = path.join(iconset, `icon_${size}x${size}${scale === 2 ? "@2x" : ""}.png`);
+        mustRun("Making the app's icon", "sips", ["-z", pixels, pixels, picture, "--out", file]);
+      }
+    }
+    mustRun("Making the app's icon", "iconutil", ["--convert", "icns", "--output", target, iconset]);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
+
+export function appInfo(version: string): { [key: string]: PlistValue } {
+  return {
+    CFBundleIdentifier: BUNDLE_ID,
+    CFBundleName: "aftercheck",
+    CFBundleDisplayName: "aftercheck",
+    CFBundleExecutable: EXECUTABLE,
+    CFBundleIconFile: APP_ICON,
+    CFBundlePackageType: "APPL",
+    CFBundleShortVersionString: version,
+    CFBundleVersion: version,
+    LSMinimumSystemVersion: "13.0",
+    LSUIElement: true,
+    NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
+  };
+}
+
 async function buildApp(context: CommandContext, app: string): Promise<void> {
   const contents = path.join(app, "Contents");
   const resources = path.join(contents, "Resources");
   const executable = path.join(contents, "MacOS", EXECUTABLE);
   await mkdir(path.dirname(executable), { recursive: true });
   await mkdir(resources, { recursive: true });
-  const info = {
-    CFBundleIdentifier: BUNDLE_ID,
-    CFBundleName: "aftercheck",
-    CFBundleDisplayName: "aftercheck",
-    CFBundleExecutable: EXECUTABLE,
-    CFBundlePackageType: "APPL",
-    CFBundleShortVersionString: packageVersion(),
-    CFBundleVersion: packageVersion(),
-    LSMinimumSystemVersion: "13.0",
-    LSUIElement: true,
-    NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
-  };
-  await writeFile(path.join(contents, "Info.plist"), plist(info));
+  const menubar = fileURLToPath(new URL("../../../menubar/", import.meta.url));
+  await writeFile(path.join(contents, "Info.plist"), plist(appInfo(packageVersion())));
+  await writeAppIcon(path.join(menubar, "app-icon.png"), path.join(resources, APP_ICON));
+  await cp(path.join(menubar, "icon.svg"), path.join(resources, "icon.svg"));
   const home = context.io.env.AFTERCHECK_HOME;
   await writeFile(path.join(resources, "config.json"), JSON.stringify({ node: await stableNodePath(process.execPath, context.io.env.PATH), ...(home ? { home: path.resolve(home) } : {}) }));
   await copyPackage(path.join(resources, "aftercheck"));
-  const source = fileURLToPath(new URL("../../../menubar/AftercheckBar.swift", import.meta.url));
-  mustRun("Compiling the app", "xcrun", ["swiftc", "-O", "-swift-version", "5", "-parse-as-library", source, "-o", executable]);
+  mustRun("Compiling the app", "xcrun", ["swiftc", "-O", "-swift-version", "5", "-parse-as-library", path.join(menubar, "AftercheckBar.swift"), "-o", executable]);
   // Signed for this Mac only. macOS wants a signature before an app may send notifications.
   mustRun("Signing the app", "codesign", ["--force", "--sign", "-", app]);
 }

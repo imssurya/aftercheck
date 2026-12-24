@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- aftercheck: a face that remembers. Its wink is a check mark. board/icon.svg is a copy; the PNG files are drawn from this. -->
+  <rect width="1024" height="1024" rx="232" fill="#46399e"/>
+  <g transform="rotate(-6 512 512)">
+    <rect x="172" y="212" width="680" height="600" rx="260" fill="#c8f24b"/>
+    <ellipse cx="368" cy="496" rx="58" ry="70" fill="#46399e"/>
+    <path d="M 542 500 L 618 576 L 754 416" fill="none" stroke="#46399e" stroke-width="84" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
