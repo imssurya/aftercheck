@@ -151,8 +151,9 @@ export function saysRecorded(text: string): boolean {
   }
   return false;
 }
+
 /** Words too common in these sentences to tell two checks apart. */
-const COMMON = new Set(
+export const COMMON = new Set(
   "about after again around before check checked checking date days from have into keep last later look more next once over recheck same should still that them then there they this today tomorrow until watch week weeks when will with your january february march april june july august september october november december".split(" "),
 );
 
@@ -532,6 +533,8 @@ interface Peek {
   isOpen: boolean;
   /** What the follow-up is about: its title and what it expects. */
   text: string;
+  /** Is there something to learn from it: a finished check or round, with a result or a note? */
+  hasResult: boolean;
 }
 
 /** What a follow-up file says at a glance, without parsing the YAML. */
@@ -541,6 +544,7 @@ function peek(file: string): Peek {
     due: /^due:\s*["']?(\d{4}-\d{2}-\d{2})/m.exec(text)?.[1],
     isOpen: !/^status:\s*["']?done/m.test(text),
     text: [...text.matchAll(/^(?:title|expect):.*$/gm)].map(([line]) => line.replace(/^\w+:/, "")).join(" "),
+    hasResult: /^history:/m.test(text) || (/^status:\s*["']?done/m.test(text) && !/^result:\s*["']?dropped/m.test(text) && /^(?:result|note):/m.test(text)),
   };
 }
 
@@ -592,9 +596,14 @@ function hasNewTurn(cwd: string, env: Env, now: Date): boolean {
   return readdirSync(dir).some((name) => readTurnFile(path.join(dir, name))?.root === root);
 }
 
-/** Whether a session in this folder may need a reminder: its own follow-ups, a private one that may be due, or something left for the user. */
+/**
+ * Whether a session in this folder may need a reminder: its own follow-ups, a private one that may be due, something left
+ * for the user, or results the agent should know of.
+ */
 export function shouldRemind(cwd: string, env: Env, now: Date): boolean {
-  return followupPlace(cwd, env)?.isPrivate === false || mayBeDue(env, now) || hasNewTurn(cwd, env, now);
+  const place = followupPlace(cwd, env);
+  if (!place) return false;
+  return !place.isPrivate || mayBeDue(env, now) || hasNewTurn(cwd, env, now) || filesIn(place.dir).some((file) => peek(file).hasResult);
 }
 
 /** Repos with their own `.aftercheck/` that aftercheck has seen on this machine, kept in the private store. */

@@ -22,10 +22,10 @@ async function tools(files: Record<string, string> = {}, env: Record<string, str
 }
 
 describe("MCP tools", () => {
-  it("offers exactly the five tools, with JSON Schemas", async () => {
+  it("offers exactly the six tools, with JSON Schemas", async () => {
     const { repo } = await tools();
     const list = createTools({ cwd: repo, env: {}, fetch: fixtureFetch([]).fetch, now: () => NOW });
-    expect(list.map((tool) => tool.name)).toEqual(["add_followup", "list_due", "run_check", "record_result", "close_followup"]);
+    expect(list.map((tool) => tool.name)).toEqual(["add_followup", "list_due", "run_check", "record_result", "close_followup", "past_results"]);
     const add = list[0];
     expect(add?.inputSchema).toMatchObject({ type: "object", required: ["title", "due", "expect"] });
     expect(JSON.stringify(add?.inputSchema)).toContain('"const":"posthog"');

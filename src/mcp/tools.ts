@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { addFollowup, closeFollowup, dueFollowups, InvalidFollowupError, recordResult } from "../core/actions.js";
-import { loadAgenda } from "../core/agenda.js";
+import { knownProjects, loadAgenda, loadProject } from "../core/agenda.js";
 import type { Agenda, AgendaItem } from "../core/agenda.js";
 import { localDate, whenText } from "../core/dates.js";
 import { fullId, rememberRepo, storeWith } from "../core/projects.js";
@@ -10,6 +10,8 @@ import { runFollowup } from "../core/runner.js";
 import { changeSchema, formatIssues, repeatSchema, resultSchema, withoutNulls } from "../core/schema.js";
 import { findFollowup, FollowupNotFoundError, loadFollowups, resolveStore } from "../core/store.js";
 import type { Store } from "../core/store.js";
+import { findResults, pastResults, projectResults, resultText } from "../core/results.js";
+import type { PastResult } from "../core/results.js";
 import type { LoadedFollowup } from "../core/types.js";
 import { closeTurnItem, isTurnId, loadYourTurn, sourceText } from "../core/your-turn.js";
 import type { YourTurnItem } from "../core/your-turn.js";
@@ -64,11 +66,25 @@ const recordInputSchema = z.strictObject({
 
 const closeInputSchema = z.strictObject({
   id: z.string().min(1).describe("The follow-up id, or a unique part of it. An id that starts with turn- takes that thing off the user's list."),
-  note: z.string().optional().describe("What happened, with the numbers. Saved in the file."),
+  note: z.string().optional().describe("What happened, with the numbers, and what you learned from it, in a line or two. Later sessions read it before a similar change."),
   result: resultSchema
     .optional()
-    .describe("pass, fail, or dropped when nobody needs it any more. Leave it out after record_result: the pass rule decides."),
+    .describe("pass or fail, or dropped when nobody needs it any more. Leave it out after record_result: the pass rule decides. Otherwise ask the user which it was."),
 });
+
+const pastInputSchema = z.strictObject({
+  about: z.string().optional().describe("What you're about to change, in a few words. Default: the newest results."),
+  all_projects: z.boolean().optional().describe("Every project on this machine. Only when the user asks for it."),
+});
+
+/** How many earlier results to show: when asked, and next to a new follow-up. */
+const MAX_RESULTS = 10;
+const MAX_SIMILAR = 2;
+
+/** One line each. Private ones say so, because a repo may be public. */
+function resultLines(results: readonly PastResult[], withProject = false): string[] {
+  return results.map((item) => `- ${withProject ? `[${item.project}] ` : ""}${resultText(item)}${item.isPrivate ? " (private: don't copy it into the repo)" : ""}`);
+}
 
 function inputSchema(schema: z.ZodType): Record<string, unknown> {
   const json: Record<string, unknown> = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" });
@@ -155,7 +171,11 @@ export function createTools(environment: ToolEnvironment): McpTool[] {
           const created = await addFollowup(where, { ...input, checks, follows }, today());
           await rememberRepo({ ...where, exists: true }, environment.env).catch(() => undefined);
           const next = where.isPrivate ? "It's private to this machine, so there is nothing to commit." : "Commit it with the change.";
-          return { text: `Created ${created.path} (id ${created.id}, due ${created.data.due}). ${next}` };
+          const about = [input.title, input.change?.summary, input.expect].filter(Boolean).join(" ");
+          // One word in common says little; two mean it was about the same thing.
+          const similar = findResults(await projectResults(where, environment.env), about, 2).slice(0, MAX_SIMILAR);
+          const before = similar.length > 0 ? ["", "Similar changes here before (tell the user if one matters now):", ...resultLines(similar)] : [];
+          return { text: [`Created ${created.path} (id ${created.id}, due ${created.data.due}). ${next}`, ...before].join("\n") };
         }),
     },
     {
@@ -230,12 +250,33 @@ export function createTools(environment: ToolEnvironment): McpTool[] {
           const { status, history, due } = closed.data;
           const goesOn = status === "open";
           const outcome = (goesOn ? history.at(-1)?.result : closed.data.result) ?? "no result";
+          const ask = outcome === "no result" ? " It has no pass or fail: ask the user which it was, and call this again with result." : "";
           const what = goesOn ? `Saved round ${history.length} of ${closed.id} (${outcome}). It repeats: next on ${due}.` : `Closed ${closed.id} (${outcome}).`;
-          return { text: `${what} ${saved(where, closed.path)}` };
+          return { text: `${what} ${saved(where, closed.path)}${goesOn ? "" : ask}` };
+        }),
+    },
+    {
+      name: "past_results",
+      description:
+        "How earlier changes in this project turned out: finished follow-ups with pass or fail and what was learned. Look before you plan or suggest a change to something that may have been tried (copy, prices, ads, speed), and tell the user what happened last time.",
+      inputSchema: inputSchema(pastInputSchema),
+      annotations: { title: "Look up earlier results", readOnlyHint: true, openWorldHint: false },
+      call: (args) =>
+        safely(async () => {
+          const { about, all_projects: everywhere = false } = parseArgs(pastInputSchema, args);
+          const where = await store();
+          const results = everywhere
+            ? (await Promise.all((await knownProjects(environment.env, where)).map(async (project) => pastResults(await loadProject(project)))))
+                .flat()
+                .toSorted((a, b) => b.closed.localeCompare(a.closed))
+            : await projectResults(where, environment.env);
+          const found = about ? findResults(results, about) : results;
+          if (found.length === 0) return { text: results.length === 0 ? "No finished follow-ups with a result yet." : `Nothing about "${about}" among ${results.length} earlier result(s).` };
+          return { text: resultLines(found.slice(0, MAX_RESULTS), everywhere).join("\n") };
         }),
     },
   ];
 }
 
 export const SERVER_INSTRUCTIONS =
-  "aftercheck keeps follow-ups on shipped changes, in the repo (.aftercheck/*.yml) or in the user's private store. When you tell the user to check something later (a metric, new crashes, a manual test), record it with add_followup instead. Prefer an agent check (source: agent) whenever a number exists that you can get with your tools. When follow-ups are due, mention them; if the user wants them checked, call run_check, measure what agent checks ask for, save it with record_result, and report the numbers and the if_pass/if_fail step. Close them with close_followup only when the user agrees.";
+  "aftercheck keeps follow-ups on shipped changes, in the repo (.aftercheck/*.yml) or in the user's private store. When you tell the user to check something later (a metric, new crashes, a manual test), record it with add_followup instead. Prefer an agent check (source: agent) whenever a number exists that you can get with your tools. When follow-ups are due, mention them; if the user wants them checked, call run_check, measure what agent checks ask for, save it with record_result, and report the numbers and the if_pass/if_fail step. Close them with close_followup only when the user agrees, with pass or fail and one line on what was learned. Before you plan a change to something that may have been tried before, look it up with past_results.";

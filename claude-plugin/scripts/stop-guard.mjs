@@ -121,7 +121,7 @@ export function saysRecorded(text) {
     return false;
 }
 /** Words too common in these sentences to tell two checks apart. */
-const COMMON = new Set("about after again around before check checked checking date days from have into keep last later look more next once over recheck same should still that them then there they this today tomorrow until watch week weeks when will with your january february march april june july august september october november december".split(" "));
+export const COMMON = new Set("about after again around before check checked checking date days from have into keep last later look more next once over recheck same should still that them then there they this today tomorrow until watch week weeks when will with your january february march april june july august september october november december".split(" "));
 export function keywords(sentence) {
     const words = sentence.toLowerCase().match(/[a-z]{4,}/g) ?? [];
     return new Set(words.map((word) => word.replace(/s$/, "")).filter((word) => !COMMON.has(word)));
@@ -464,6 +464,7 @@ function peek(file) {
         due: /^due:\s*["']?(\d{4}-\d{2}-\d{2})/m.exec(text)?.[1],
         isOpen: !/^status:\s*["']?done/m.test(text),
         text: [...text.matchAll(/^(?:title|expect):.*$/gm)].map(([line]) => line.replace(/^\w+:/, "")).join(" "),
+        hasResult: /^history:/m.test(text) || (/^status:\s*["']?done/m.test(text) && !/^result:\s*["']?dropped/m.test(text) && /^(?:result|note):/m.test(text)),
     };
 }
 /** Every follow-up file on this machine that aftercheck knows of. */
@@ -512,9 +513,15 @@ function hasNewTurn(cwd, env, now) {
         return false;
     return readdirSync(dir).some((name) => readTurnFile(path.join(dir, name))?.root === root);
 }
-/** Whether a session in this folder may need a reminder: its own follow-ups, a private one that may be due, or something left for the user. */
+/**
+ * Whether a session in this folder may need a reminder: its own follow-ups, a private one that may be due, something left
+ * for the user, or results the agent should know of.
+ */
 export function shouldRemind(cwd, env, now) {
-    return followupPlace(cwd, env)?.isPrivate === false || mayBeDue(env, now) || hasNewTurn(cwd, env, now);
+    const place = followupPlace(cwd, env);
+    if (!place)
+        return false;
+    return !place.isPrivate || mayBeDue(env, now) || hasNewTurn(cwd, env, now) || filesIn(place.dir).some((file) => peek(file).hasResult);
 }
 /** Repos with their own `.aftercheck/` that aftercheck has seen on this machine, kept in the private store. */
 export function knownRepos(env) {

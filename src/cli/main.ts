@@ -11,6 +11,7 @@ import { dueCommand, listCommand } from "./commands/list.js";
 import { menubarCommand } from "./commands/menubar.js";
 import { moveCommand } from "./commands/move.js";
 import { nextCommand } from "./commands/next.js";
+import { resultsCommand } from "./commands/results.js";
 import { recordCommand } from "./commands/record.js";
 import { reportCommand, runCommand } from "./commands/run.js";
 import { scanCommand } from "./commands/scan.js";
@@ -37,6 +38,7 @@ Usage: aftercheck <command> [options]
   record <id> --value <name>=<n> --evidence <text>  save an agent check's reading
   done <id> [--note <text>] [--item <n>]     close a follow-up, or tick checklist items
   drop <id> [--note <text>]                  close one nobody needs any more; stops a repeating one
+  results [words]                            how earlier changes turned out: pass or fail, and what was learned
   snooze <id> <when>                         move the due date (3d, 1w, 2026-12-20)
   validate                                   check every file against the schema
   sources                                    check sources and notifiers, with examples
@@ -50,7 +52,7 @@ Secrets come only from environment variables (aftercheck sources lists them).`;
 
 async function mcpCommand(args: string[], io: CliIo): Promise<number> {
   if (args.includes("--help") || args.includes("-h")) {
-    io.stdout("aftercheck mcp\n\n  Starts the MCP server on stdio. Tools: add_followup, list_due, run_check, record_result, close_followup.\n");
+    io.stdout("aftercheck mcp\n\n  Starts the MCP server on stdio. Tools: add_followup, list_due, run_check, record_result, close_followup, past_results.\n");
     return 0;
   }
   const server = createMcpServer(
@@ -67,6 +69,7 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   ls: listCommand,
   due: dueCommand,
   next: nextCommand,
+  results: resultsCommand,
   board: boardCommand,
   menubar: menubarCommand,
   run: runCommand,

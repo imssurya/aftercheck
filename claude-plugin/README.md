@@ -11,7 +11,7 @@ GitHub, PostHog and Sentry checks can also run without an agent.
   message for you, the details for Claude). It does nothing in other projects.
 - **The follow-up guard (Stop hook):** when Claude ends a turn by deferring a check and nothing was recorded, it asks
   Claude once to record a follow-up. About 40 ms, no network. `AFTERCHECK_GUARD=off` turns it off.
-- **MCP server:** `add_followup`, `list_due`, `run_check`, `record_result`, `close_followup`.
+- **MCP server:** `add_followup`, `list_due`, `run_check`, `record_result`, `close_followup`, `past_results`.
 - **Skill:** how to write a good follow-up.
 
 Start in a repo with `npx aftercheck init`, or just ask Claude to record a follow-up. Full documentation:

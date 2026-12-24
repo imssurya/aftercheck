@@ -46,8 +46,22 @@ The session start lists them. Mention them briefly. If the user wants them check
    so; never record a guess. aftercheck applies the pass rule.
 4. Report the numbers, pass or fail, and the `if_pass` or `if_fail` step. Ask before acting on it.
 
-Close one with `close_followup` and a note only when the user agrees it is settled. The pass rule gives the result; set
-`result` yourself only when there was nothing to measure, and `dropped` when nobody needs the check any more. A repeating
-one saves this round and moves to its next date. To push one back: `npx aftercheck snooze <id> 3d`.
+Close one with `close_followup` only when the user agrees it is settled. The pass rule gives the result; when there was
+nothing to measure, ask the user whether it passed or failed and set `result`. `dropped` is for a check nobody needs any
+more. In `note`, say what happened with the numbers, and what you learned, in a line or two: later sessions read it. A
+repeating one saves this round and moves to its next date. To push one back: `npx aftercheck snooze <id> 3d`.
 
 "What's due in all my projects?": call `list_due` with `all_projects`.
+
+## What's waiting for the user
+
+The session start and `list_due` also show what earlier sessions left for the user ("Waiting on you: ..."), with ids that
+start with `turn-`. Mention them in one sentence and don't start on them unasked. When the user says one is done, or you can
+see that it is, take it off with `close_followup`. End your own messages the same way: put what only the user can do in
+a list under "Waiting on you:", and it stays on their list after the chat is closed.
+
+## Before you plan a change
+
+Call `past_results` with a few words about it when something like it may have been tried before: copy, prices, ads,
+speed. Say what happened last time and what you'd do differently. Results marked private stay out of the repo: not in
+files, commits or pull requests.
