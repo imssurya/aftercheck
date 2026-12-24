@@ -10,7 +10,7 @@
   --pass: #1c6e4a;
   --on-stamp: #ffffff;
   --slab: "American Typewriter", Rockwell, "Roboto Slab", "Courier New", serif;
-  --margin: 62px;
+  --margin: 68px;
 }
 
 @media (prefers-color-scheme: dark) {

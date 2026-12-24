@@ -45,7 +45,8 @@
     "snippets",
     "examples",
     "claude-plugin/scripts",
-    "board"
+    "board",
+    "menubar"
   ],
   "engines": {
     "node": ">=20.12"

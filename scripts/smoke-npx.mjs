@@ -29,6 +29,8 @@ try {
       "snippets/agents.md",
       "examples/github-workflow.yml",
       "claude-plugin/scripts/stop-guard.mjs",
+      "board/index.html",
+      "menubar/AftercheckBar.swift",
     ]) {
       if (!files.includes(needed)) throw new Error(`${needed} is missing from the package`);
     }
@@ -56,6 +58,14 @@ try {
   step("npx aftercheck hook session-start", () => {
     const out = JSON.parse(npx(["hook", "session-start"]));
     if (!out.systemMessage.includes("Smoke test")) throw new Error(JSON.stringify(out));
+  });
+  step("npx aftercheck next", () => {
+    const out = npx(["next"]);
+    if (!out.includes("Smoke test")) throw new Error(out);
+  });
+  step("npx aftercheck board --serve starts, and stops with its stdin", () => {
+    const out = npx(["board", "--serve"], "");
+    if (!/^http:\/\/127\.0\.0\.1:\d+\/#[\w-]{32}\n$/.test(out)) throw new Error(out);
   });
   step("npx aftercheck validate", () => {
     npx(["validate"]);

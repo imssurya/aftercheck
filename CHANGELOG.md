@@ -7,6 +7,10 @@
   as before. `aftercheck move --private` and `--repo` move a project's follow-ups in and out.
 - **`aftercheck next`: every project in one list**, by when it's due, with what was closed lately. In MCP: `list_due` with
   `all_projects`.
+- **`aftercheck board`**: that list as a local page, with buttons to close, move or drop a check, or to copy the command that
+  has Claude run it. It answers only on your machine, needs a random token, and never runs a check itself.
+- **`aftercheck menubar --install`** (macOS): how many checks are due in the menu bar, the board in a panel, and one
+  notification on the morning something is due. Compiled on your Mac from one Swift file.
 - **Repeating follow-ups.** `repeat: 7d` (or `2w`, `1mo`) with an optional `times: 3`. Closing a round saves its result and
   readings to `history` and moves the date on. Each round gets its own GitHub issue.
 - **Results.** Closed follow-ups keep `pass`, `fail` or `dropped`. The pass rule sets it when an agent check was recorded.

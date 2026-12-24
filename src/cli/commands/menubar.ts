@@ -1,0 +1,189 @@
+import { spawnSync } from "node:child_process";
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseCommandArgs } from "../args.js";
+import { createContext, packageVersion, relativePath, UsageError } from "../context.js";
+import type { CliIo, CommandContext } from "../context.js";
+
+const USAGE = `aftercheck menubar --install [--no-login] | --uninstall
+
+  A menu bar icon for macOS: how many checks are due, the board in a small panel, and one notification on the morning
+  something is due. --install compiles it on your Mac (it needs Apple's command line tools) into ~/Applications, opens
+  it, and starts it when you log in.
+
+  --no-login    don't start it at login
+  --uninstall   quit it and remove everything --install added
+
+  Not on a Mac? \`aftercheck board\` opens the same list in a browser.`;
+
+const BUNDLE_ID = "io.github.imssurya.aftercheck.menubar";
+const EXECUTABLE = "AftercheckBar";
+/** What the app needs to run the board without npm or a network. */
+const PACKAGE_FILES = ["package.json", "dist", "board"];
+const DEPENDENCIES = ["yaml", "zod"];
+
+/**
+ * This Node, by the name that survives an upgrade: Homebrew's /opt/homebrew/bin/node, not the versioned folder it
+ * points to, which the next `brew upgrade` deletes.
+ */
+export async function stableNodePath(execPath: string, searchPath: string | undefined): Promise<string> {
+  const real = await realpath(execPath);
+  for (const folder of (searchPath ?? "").split(path.delimiter).filter(path.isAbsolute)) {
+    const candidate = path.join(folder, "node");
+    if ((await realpath(candidate).catch(() => undefined)) === real) return candidate;
+  }
+  return execPath;
+}
+
+function escapeXml(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+type PlistValue = string | boolean | readonly string[] | { [key: string]: PlistValue };
+
+function plistValue(value: PlistValue): string {
+  if (typeof value === "string") return `<string>${escapeXml(value)}</string>`;
+  if (typeof value === "boolean") return value ? "<true/>" : "<false/>";
+  if (Array.isArray(value)) return `<array>${value.map(plistValue).join("")}</array>`;
+  return `<dict>${Object.entries(value).map(([key, item]) => `<key>${escapeXml(key)}</key>${plistValue(item)}`).join("")}</dict>`;
+}
+
+export function plist(value: { [key: string]: PlistValue }): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">${plistValue(value)}</plist>\n`;
+}
+
+interface Places {
+  app: string;
+  /** The launchd file that opens the app at login. */
+  agent: string;
+}
+
+function placesIn(home: string): Places {
+  return {
+    app: path.join(home, "Applications", "Aftercheck.app"),
+    agent: path.join(home, "Library", "LaunchAgents", `${BUNDLE_ID}.plist`),
+  };
+}
+
+function run(command: string, args: readonly string[]): { ok: boolean; output: string } {
+  const result = spawnSync(command, args, { encoding: "utf8" });
+  return { ok: result.status === 0, output: `${result.stdout ?? ""}${result.stderr ?? ""}`.trim() };
+}
+
+function mustRun(what: string, command: string, args: readonly string[]): void {
+  const { ok, output } = run(command, args);
+  if (!ok) throw new Error(`${what} failed:\n${output.split("\n").slice(0, 15).join("\n")}`);
+}
+
+/** Copies this version of aftercheck into the app, because npx can clear its own copy at any time. */
+async function copyPackage(target: string): Promise<void> {
+  const root = fileURLToPath(new URL("../../../", import.meta.url));
+  for (const name of PACKAGE_FILES) await cp(path.join(root, name), path.join(target, name), { recursive: true });
+  const { resolve } = createRequire(import.meta.url);
+  for (const name of DEPENDENCIES) {
+    await cp(path.dirname(resolve(`${name}/package.json`)), path.join(target, "node_modules", name), { recursive: true, dereference: true });
+  }
+}
+
+async function buildApp(context: CommandContext, app: string): Promise<void> {
+  const contents = path.join(app, "Contents");
+  const resources = path.join(contents, "Resources");
+  const executable = path.join(contents, "MacOS", EXECUTABLE);
+  await mkdir(path.dirname(executable), { recursive: true });
+  await mkdir(resources, { recursive: true });
+  const info = {
+    CFBundleIdentifier: BUNDLE_ID,
+    CFBundleName: "aftercheck",
+    CFBundleDisplayName: "aftercheck",
+    CFBundleExecutable: EXECUTABLE,
+    CFBundlePackageType: "APPL",
+    CFBundleShortVersionString: packageVersion(),
+    CFBundleVersion: packageVersion(),
+    LSMinimumSystemVersion: "13.0",
+    LSUIElement: true,
+    NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
+  };
+  await writeFile(path.join(contents, "Info.plist"), plist(info));
+  const home = context.io.env.AFTERCHECK_HOME;
+  await writeFile(path.join(resources, "config.json"), JSON.stringify({ node: await stableNodePath(process.execPath, context.io.env.PATH), ...(home ? { home: path.resolve(home) } : {}) }));
+  await copyPackage(path.join(resources, "aftercheck"));
+  const source = fileURLToPath(new URL("../../../menubar/AftercheckBar.swift", import.meta.url));
+  mustRun("Compiling the app", "xcrun", ["swiftc", "-O", "-swift-version", "5", "-parse-as-library", source, "-o", executable]);
+  // Signed for this Mac only. macOS wants a signature before an app may send notifications.
+  mustRun("Signing the app", "codesign", ["--force", "--sign", "-", app]);
+}
+
+/** An app we made, by its id: never replace or remove someone else's. */
+async function isOurs(app: string): Promise<boolean | undefined> {
+  try {
+    return (await readFile(path.join(app, "Contents", "Info.plist"), "utf8")).includes(`<string>${BUNDLE_ID}</string>`);
+  } catch {
+    return undefined;
+  }
+}
+
+async function removeInstalled({ app, agent }: Places): Promise<boolean> {
+  const ours = await isOurs(app);
+  if (ours === false) throw new Error(`${app} isn't aftercheck's, so it was left alone.`);
+  run("launchctl", ["bootout", `gui/${process.getuid?.() ?? ""}/${BUNDLE_ID}`]);
+  const executable = path.join(app, "Contents", "MacOS", EXECUTABLE);
+  run("pkill", ["-f", `^${executable.replace(/[.[\]{}()*+?^$|\\]/g, String.raw`\$&`)}`]);
+  await rm(agent, { force: true });
+  await rm(app, { recursive: true, force: true });
+  return ours === true;
+}
+
+async function install(context: CommandContext, places: Places, atLogin: boolean): Promise<void> {
+  if (!run("xcrun", ["--find", "swiftc"]).ok) {
+    throw new UsageError(`Apple's command line tools are missing. Install them with: xcode-select --install\nOr open the same list in a browser: ${context.cli} board`);
+  }
+  context.out("Compiling the menu bar app (about 10 seconds)…");
+  const temp = await mkdtemp(path.join(tmpdir(), "aftercheck-menubar-"));
+  try {
+    const built = path.join(temp, "Aftercheck.app");
+    await buildApp(context, built);
+    await removeInstalled(places);
+    await mkdir(path.dirname(places.app), { recursive: true });
+    await cp(built, places.app, { recursive: true });
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+  if (atLogin) {
+    await mkdir(path.dirname(places.agent), { recursive: true });
+    // -g opens it without taking the focus.
+    await writeFile(places.agent, plist({ Label: BUNDLE_ID, ProgramArguments: ["/usr/bin/open", "-g", places.app], RunAtLoad: true, LimitLoadToSessionType: "Aqua" }));
+  }
+  mustRun("Opening the app", "open", ["-g", places.app]);
+}
+
+export async function menubarCommand(args: string[], io: CliIo): Promise<number> {
+  const { values, positionals } = parseCommandArgs(args, {
+    install: { type: "boolean" },
+    uninstall: { type: "boolean" },
+    "no-login": { type: "boolean" },
+  });
+  if (values.help) {
+    io.stdout(`${USAGE}\n`);
+    return 0;
+  }
+  if (positionals.length > 0 || Boolean(values.install) === Boolean(values.uninstall)) throw new UsageError(USAGE);
+  const context = await createContext(io, values);
+  if (process.platform !== "darwin") throw new UsageError(`The menu bar app is for macOS. This opens the same list in a browser: ${context.cli} board`);
+  if (!io.env.HOME) throw new UsageError("Your home folder isn't set (HOME).");
+  const places = placesIn(io.env.HOME);
+  if (values.uninstall) {
+    const removed = await removeInstalled(places);
+    if (removed) run("defaults", ["delete", BUNDLE_ID]);
+    context.out(removed ? "Removed the menu bar app. Your follow-ups are untouched." : "The menu bar app isn't installed.");
+    return 0;
+  }
+  const atLogin = !values["no-login"];
+  await install(context, places, atLogin);
+  context.out(`${context.style("Installed", "green")} ${relativePath(context, places.app)}. Look for the clock with a checkmark in your menu bar.`);
+  context.out(`macOS asks once whether it may send notifications.${atLogin ? " It starts by itself when you log in." : ""}`);
+  context.out(context.style(`Update it by running this again. Remove it: ${context.cli} menubar --uninstall`, "dim"));
+  return 0;
+}

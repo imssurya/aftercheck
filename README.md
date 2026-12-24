@@ -151,6 +151,22 @@ npx aftercheck next                # every project in one list: overdue, today, 
 - `aftercheck move --private` takes a repo's follow-ups out of it, and `move --repo` puts them back.
 - `aftercheck scan --all-projects --pick` goes through the checks your agent forgot, and records the ones you choose.
 
+### The board and the menu bar
+
+```sh
+npx aftercheck board               # the same list as a page in your browser, with buttons
+npx aftercheck menubar --install   # macOS: a menu bar icon with the count, and one notification on the morning something is due
+```
+
+![The board: one check two days late above a line marking today, two due today, and what comes later. Each has Ask Claude, Done, Later and Drop buttons.](https://raw.githubusercontent.com/imssurya/aftercheck/main/docs/board.png)
+
+- **Ask Claude** copies a command that opens Claude in the right project and runs that check. **Done**, **Later** and
+  **Drop** do what the commands do.
+- The board only answers on your own machine, needs a random token that changes each time, and never runs a check or a
+  command itself.
+- The menu bar app is one Swift file ([`menubar/AftercheckBar.swift`](menubar/AftercheckBar.swift)), compiled on your Mac
+  with Apple's command line tools. `--uninstall` removes everything it added. Run `--install` again to update it.
+
 ## Working on aftercheck itself
 
 To use a local checkout instead of npm:
@@ -315,6 +331,8 @@ aftercheck add <title> --due <when> --expect <text>   record a follow-up (add --
 aftercheck list [--all]                               open follow-ups, soonest first
 aftercheck due [--within <days>]                      what is due today or overdue
 aftercheck next                                       every project in one list
+aftercheck board [--port <n>] [--no-open]             the same list as a page in your browser, with buttons
+aftercheck menubar --install | --uninstall            the macOS menu bar app
 aftercheck run [id…]                                  run the checks of due (or given) follow-ups
 aftercheck report [id…] [--notify]                    Markdown report; --notify sends it (GitHub issue)
 aftercheck record <id> --value <name>=<n> --evidence <text>   save an agent check's reading

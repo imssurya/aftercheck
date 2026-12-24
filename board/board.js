@@ -139,7 +139,9 @@ function doneForm(item) {
 
 function laterForm(item) {
   const move = (until) => act({ action: "later", dir: item.dir, id: item.id, until });
-  const date = make("input", { type: "date", "aria-label": "Another day", min: board.today });
+  const tomorrow = new Date(dayOf(board.today).getTime() + 86_400_000).toISOString().slice(0, 10);
+  // Filled in, because Safari shows today's date in an empty field.
+  const date = make("input", { type: "date", "aria-label": "Another day", min: tomorrow, value: tomorrow });
   const quick = [["1d", "Tomorrow"], ["3d", "In 3 days"], ["7d", "In a week"]].map(([until, label]) =>
     make("button", { class: "button", type: "button", onclick: () => move(until) }, label));
   const submit = (event) => {

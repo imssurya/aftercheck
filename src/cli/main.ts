@@ -8,6 +8,7 @@ import { boardCommand } from "./commands/board.js";
 import { hookCommand } from "./commands/hook.js";
 import { initCommand } from "./commands/init.js";
 import { dueCommand, listCommand } from "./commands/list.js";
+import { menubarCommand } from "./commands/menubar.js";
 import { moveCommand } from "./commands/move.js";
 import { nextCommand } from "./commands/next.js";
 import { recordCommand } from "./commands/record.js";
@@ -30,6 +31,7 @@ Usage: aftercheck <command> [options]
   due [--within <days>]                      what is due today or overdue
   next                                       every project in one list: overdue, this week, later, closed
   board                                      the same list as a page in your browser, with buttons
+  menubar --install | --uninstall            a macOS menu bar icon: how many are due, and one notification a day
   run [id…]                                  run the checks of due (or given) follow-ups
   report [id…] [--notify]                    Markdown report; --notify opens/updates GitHub issues
   record <id> --value <name>=<n> --evidence <text>  save an agent check's reading
@@ -66,6 +68,7 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   due: dueCommand,
   next: nextCommand,
   board: boardCommand,
+  menubar: menubarCommand,
   run: runCommand,
   report: reportCommand,
   record: recordCommand,
