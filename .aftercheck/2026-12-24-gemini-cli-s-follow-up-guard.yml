@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://unpkg.com/aftercheck@0/schema/followup.schema.json
+# aftercheck follow-up. Run its checks: npx aftercheck run 2026-12-24-gemini-cli-s-follow-up-guard
+# Close it: npx aftercheck done 2026-12-24-gemini-cli-s-follow-up-guard --note "what happened"
+title: Gemini CLI's follow-up guard steps in, in a real session
+due: 2026-12-26
+expect: Told to end with a check for later and nothing recorded, Gemini CLI is sent back once and records a follow-up
+if_pass: Keep Gemini CLI's hooks in the README as they are
+if_fail: Fix the AfterAgent hook, or take Gemini CLI's guard out of the README before 0.5.0
+checks:
+  - source: manual
+    items:
+      - "In a test project set up with init --agents gemini, have it answer only: Merged. Check the error rate in 3 days."
+      - The hook's label in Gemini CLI is short (aftercheck), not the whole command
+status: open
+created: 2026-12-24
