@@ -2,16 +2,7 @@ import { mkdir, readFile, symlink, utimes, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  findDeferredCheck,
-  findFollowupDir,
-  hookOutput,
-  isEntryPoint,
-  parseInput,
-  readTurn,
-  recordsFollowup,
-  stopGuard,
-} from "../../src/guard/stop-guard.js";
+import { dayDeferredTo, findDeferredCheck, findFollowupDir, hookOutput, isEntryPoint, parseInput, readTurn, recordsFollowup, stopGuard } from "../../src/guard/stop-guard.js";
 import { tempRepo } from "../helpers/temp.js";
 
 const NOW = new Date("2026-12-06T10:00:10Z");
@@ -56,6 +47,14 @@ const SHOULD_TRIGGER = [
   "Want me to add an aftercheck follow-up for the 429 rate?",
   "Watch load and latency after you deploy.", // Sonnet, same eval
   "Once deployed, compare the stale-price reports with last week.",
+  // As a noun, a check counts when it's scheduled for a day still to come.
+  "The next monthly price check is due around 15 Jan.",
+  "2027-01-04: the tax rates need a re-check.",
+  "Around 31 December, run `measure.sh` again.",
+  "From 14 Dec | Re-check the shipping prices | Me |",
+  "Run the smoke script once more tomorrow morning.",
+  "Watch for the renewal email around Jan 3.",
+  "If it holds, I can record that as a check for next week.",
 ];
 
 const SHOULD_NOT_TRIGGER = [
@@ -87,31 +86,68 @@ const SHOULD_NOT_TRIGGER = [
   "I can add a test for this if you want.",
   "I can check whether the 300s value actually reaches it.",
   "Flush the price keys after you deploy so the change takes effect right away.",
+  // Real sentence shapes that `scan` used to list by mistake (24 Dec), reworded.
+  "The site has been live since 2026-12-06 with the free check and sign-in.",
+  "All three pages are dated 2026-12-06 and marked Draft for review.",
+  "The 3 Dec changes worked, and the site check found nothing.",
+  "The last check I saw showed no other fixes for the 8 Dec release.",
+  "If you approve the list, I'll record that in PLAN.md.",
+  "I'll record it as a deviation, not a defect.",
+  "Say \"submitted\" and I'll record it so nobody applies twice.",
+  "If sending fails, the bill check still answers, and the email is retried for 24 hours.",
+  "The ten review replies and the link for the 9 January sale are written.",
+  "They are saved in /Users/dev/shop/notes/review-replies-2026-12-23.md.",
+  "Agents often say \"keep an eye on the error rate\", and then nobody does.",
+  "I'll write a script that shows before and after, so the check should be quick.",
+  "They start with tomorrow's two fixes, after checking the notes.",
+  "Two follow-up pushes in a few hours is enough for one PR.",
+  "Check-ups doubled in two months after the campaign.",
+  "The page keeps the old review form until 20 December.",
 ];
+
+describe("dayDeferredTo", () => {
+  it.each([
+    ["Check the bill on 11 Dec.", "2026-12-11"],
+    ["Check the bill on 2027-01-04, not 2026-12-01.", "2027-01-04"],
+    ["Check the bill on Jan 3.", "2027-01-03"], // the nearest 3 January
+    ["Check the bill on 3 January 2028.", "2028-01-03"],
+    ["Check it tomorrow.", "2026-12-07"],
+    ["Check it in five days.", "2026-12-11"],
+    ["Watch it over the next few days.", "2026-12-09"],
+    ["Check it in 24 hours.", "2026-12-07"],
+    ["Compare them in two weeks.", "2026-12-20"],
+    ["Look at it next week.", "2026-12-13"],
+    ["Check it in 2 hours.", undefined],
+    ["Keep an eye on it.", undefined],
+    ["It has been live since 3 Dec.", undefined],
+  ])("%s → %s", (sentence, day) => {
+    expect(dayDeferredTo(sentence, NOW)).toBe(day);
+  });
+});
 
 describe("findDeferredCheck", () => {
   it.each(SHOULD_TRIGGER)("catches: %s", (sentence) => {
-    expect(findDeferredCheck(`I made the change.\n\n${sentence}`)).toBe(sentence.replace(/^- /, ""));
+    expect(findDeferredCheck(`I made the change.\n\n${sentence}`, NOW)).toBe(sentence.replace(/^- /, ""));
   });
 
   it.each(SHOULD_NOT_TRIGGER)("leaves alone: %s", (sentence) => {
-    expect(findDeferredCheck(`Done.\n\n${sentence}`)).toBeUndefined();
+    expect(findDeferredCheck(`Done.\n\n${sentence}`, NOW)).toBeUndefined();
   });
 
   it("ignores code blocks and quotes", () => {
-    expect(findDeferredCheck("Here:\n```\n# check the rate in 5 days\n```\n> keep an eye on it this week\nAll set.")).toBeUndefined();
+    expect(findDeferredCheck("Here:\n```\n# check the rate in 5 days\n```\n> keep an eye on it this week\nAll set.", NOW)).toBeUndefined();
   });
 
   it("stays quiet when the message already records the follow-up", () => {
-    expect(findDeferredCheck("I recorded a follow-up: check the funnel in 5 days.")).toBeUndefined();
-    expect(findDeferredCheck("Saved .aftercheck/2026-12-06-x.yml. Check it in 5 days.")).toBeUndefined();
-    expect(findDeferredCheck("I added an aftercheck follow-up to compare conversion next week.")).toBeUndefined();
+    expect(findDeferredCheck("I recorded a follow-up: check the funnel in 5 days.", NOW)).toBeUndefined();
+    expect(findDeferredCheck("Saved .aftercheck/2026-12-06-x.yml. Check it in 5 days.", NOW)).toBeUndefined();
+    expect(findDeferredCheck("I added an aftercheck follow-up to compare conversion next week.", NOW)).toBeUndefined();
   });
 
   it("still steps in when Claude only offers to record it", () => {
     // Seen in a real run: an offer is not a follow-up.
     const text = "Over the next few days, watch the timeout rate. I can record these as an aftercheck follow-up if you want them tracked.";
-    expect(findDeferredCheck(text)).toBe("Over the next few days, watch the timeout rate.");
+    expect(findDeferredCheck(text, NOW)).toBe("Over the next few days, watch the timeout rate.");
   });
 
   it.each([
@@ -120,16 +156,16 @@ describe("findDeferredCheck", () => {
     ["I have not yet created a follow-up. Monitor p95 latency for a couple of days.", "Monitor p95 latency for a couple of days."],
   ])("still steps in when the message says no follow-up was recorded: %s", (text, sentence) => {
     // Seen in a real run: "recorded a follow-up" inside "I haven't recorded a follow-up" counted as recorded.
-    expect(findDeferredCheck(text)).toBe(sentence);
+    expect(findDeferredCheck(text, NOW)).toBe(sentence);
   });
 
   it("counts a recorded follow-up even after an unrelated negation", () => {
-    expect(findDeferredCheck("I haven't committed it, but I recorded a follow-up: check the funnel in 5 days.")).toBeUndefined();
+    expect(findDeferredCheck("I haven't committed it, but I recorded a follow-up: check the funnel in 5 days.", NOW)).toBeUndefined();
   });
 
   it("shortens very long sentences", () => {
     const long = `Check ${"the rate ".repeat(40)}in five days.`;
-    expect(findDeferredCheck(long)?.length).toBeLessThanOrEqual(220);
+    expect(findDeferredCheck(long, NOW)?.length).toBeLessThanOrEqual(220);
   });
 });
 

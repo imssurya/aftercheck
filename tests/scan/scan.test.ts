@@ -52,7 +52,7 @@ describe("aftercheck scan", () => {
       [`${HERE}/s1`]: transcript(
         { day: "2026-12-20", says: "Shipped. Keep an eye on the error rate." },
         { day: "2026-12-21", says: "Merged. Check the sign-up rate in 5 days.", runs: "gh pr merge 12" },
-        { day: "2026-12-22", says: "You could review the copy next week." },
+        { day: "2026-12-22", says: "You could review the copy after the release." },
         { day: "2026-12-22", says: "All done." },
       ),
     });
@@ -63,6 +63,19 @@ describe("aftercheck scan", () => {
     expect(result.stdout).not.toContain("review the copy");
     expect(result.stdout).toContain("1 less certain: add --all to see them.");
     expect(result.stdout).toContain("npx aftercheck init");
+  });
+
+  it("lists a check once, however often it was said, with the day it was for", async () => {
+    const result = await scanWith({
+      [`${HERE}/s1`]: transcript(
+        { day: "2026-12-18", says: "The plan still waits for the price re-check due 2027-01-04." },
+        { day: "2026-12-20", says: "Check the invoice on 4 Jan." },
+      ),
+      [`${HERE}/s2`]: transcript({ day: "2026-12-22", says: "Re-check our prices on 4 January." }),
+    });
+    expect(result.stdout).toContain("Your agent put off 2 checks");
+    expect(result.stdout).toContain("2026-12-22  Re-check our prices on 4 January.\n              for 2027-01-04, said 2 times, claude --resume s2");
+    expect(result.stdout).toContain("2026-12-20  Check the invoice on 4 Jan.\n              for 2027-01-04, claude --resume s1");
   });
 
   it("leaves out what was recorded then or later, subagents, and old turns", async () => {

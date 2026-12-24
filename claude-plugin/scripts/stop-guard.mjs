@@ -17,61 +17,66 @@ const NUMBER = String.raw `(?:\d+|a few|a couple(?: of)?|several|one|two|three|f
 // "may" is left out: it is far more often a verb than a month.
 const MONTH = String.raw `(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)`;
 const WEEKDAY = String.raw `(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)`;
+/** "run" as a thing to do, not "that run" or "has run". */
+const RUN = String.raw `(?<!\b(?:that|this|the|a|last|first|has|have|had)\s)run`;
+const OFFER = String.raw `(?:I(?:\s+(?:can|could|will)|['’]ll)|me to|should I|shall I|happy to)(?:\s+also)?`;
 /**
  * The phrase lists. To teach the guard a new phrasing, add it here and add a row to
  * the table in tests/guard/stop-guard.test.ts.
  */
 export const PHRASES = {
-    /** Verbs of checking, in the present or future (not "checked"). */
+    /** Verbs of checking, in the present or future (not "checked"). These are hardly ever nouns. */
     check: [
-        String.raw `check(?:ing)?`,
-        String.raw `re-?check`,
-        String.raw `double-check`,
+        "checking",
         "verify",
         "monitor",
-        "watch",
-        String.raw `look (?:at|again at|into)`,
+        String.raw `(?<!\bthey )look (?:at|again at|into)`,
         String.raw `re-?measure`,
-        "measure",
         "compare",
         "confirm",
+        "revisit",
+        String.raw `see (?:if|whether|how|that)`,
+        "make sure",
+        String.raw `(?:re-?)?${RUN}\s+[^.;]{1,60}?\s(?:again|once more)`,
+    ],
+    /** Words that are a verb ("check the rate") or a noun ("the bill check"). As a noun they count only when it's scheduled. */
+    checkOrNoun: [
+        String.raw `(?:re-?|double-)?check(?!-?(?:up|in|out|list))`,
+        "watch",
+        "measure",
         "track",
         String.raw `follow[- ]up`,
-        "revisit",
         "review",
-        String.raw `see (?:if|whether|how)`,
-        "make sure",
     ],
+    /** What makes a noun a check still to do: "the price re-check is due 4 Jan", "the next monthly check". */
+    scheduled: ["due", "next", "scheduled", "planned", "owed", "reminder", String.raw `needs?`, String.raw `(?:re-?)?${RUN}`, "around"],
     /** When: a time in the future, or after the change goes out. */
     later: [
         String.raw `(?:in|after|over|within|for)\s+(?:the\s+next\s+|the\s+coming\s+)?${NUMBER}\s+(?:hours?|days?|weeks?|months?)`,
         String.raw `(?:in|after|within)\s+an?\s+(?:hour|day|week|month)`,
         String.raw `${NUMBER}\s+(?:hours?|days?|weeks?)\s+(?:later|from now|after)`,
         String.raw `over the (?:next|coming) (?:few )?(?:hours|days|weeks)`,
-        String.raw `(?:next|the coming)\s+(?:week|month|sprint|release|${WEEKDAY})`,
+        String.raw `(?:next|the coming)\s+(?:week|month|sprint|release|${WEEKDAY})(?!['’]s)`,
         String.raw `this\s+(?:week|weekend|month)(?!'s)`,
-        String.raw `(?:tomorrow|later today|later this week|end of (?:the )?week|this weekend)`,
+        String.raw `(?:tomorrow(?!['’]s)|later today|later this week|end of (?:the )?week|this weekend)`,
         String.raw `on\s+${WEEKDAY}`,
-        String.raw `(?:on\s+)?\d{1,2}(?:st|nd|rd|th)?\s+${MONTH}`,
-        String.raw `${MONTH}\s+\d{1,2}(?:st|nd|rd|th)?`,
-        String.raw `\d{4}-\d{2}-\d{2}`,
         String.raw `once\s+(?:it['’]?s|it is|this is|they['’]?re|they are|the [\w-]+(?: [\w-]+)? (?:is|are|has|have)(?: been)?)\s+(?:live|deployed|released|rolled out|shipped|merged|in production|out)`,
         String.raw `after\s+(?:the\s+|this\s+|it\s+)?(?:release|deploy(?:ment)?|rollout|launch|ships|goes live|is deployed|is released)`,
         String.raw `after\s+(?:deploying|releasing|shipping|launching|rolling (?:it |this )?out)`,
         String.raw `(?:after|once)\s+(?:you|we)\s+(?:deploy|release|ship|launch|merge|roll (?:it |this )?out)`,
+        String.raw `after\s+(?:the|this|your)\s+(?:[\w-]+\s+){1,2}goes live`,
         String.raw `once\s+(?:deployed|released|shipped|merged|live)`,
         String.raw `after\s+(?:the|this|your)\s+(?:[\w-]+\s+){1,2}(?:ships|goes (?:live|out)|lands|rolls out|is (?:deployed|released|live|out|merged))`,
         String.raw `before and after`,
         String.raw `post-?(?:release|launch|deploy(?:ment)?)`,
     ],
-    /** Phrases that defer a check on their own, including an offer to record one instead of recording it. */
-    strong: [
-        String.raw `keep an eye on`,
-        String.raw `check back`,
-        String.raw `follow up on`,
-        String.raw `circle back`,
-        String.raw `(?:I(?:\s+(?:can|could|will)|['’]ll)|me to|should I|shall I|happy to)\s+(?:also\s+)?(?:(?:record|add|create|set up)\s+(?:a|an|that|this)\s+(?:aftercheck\s+)?follow-?up|record\s+(?:one|it|that|this|these|them))`,
+    /** Phrases that defer a check on their own. */
+    strong: [String.raw `keep an eye on`, String.raw `check back`, String.raw `follow up on`, String.raw `circle back`],
+    /** An offer to record a follow-up instead of recording it. "record it" needs a check in the same sentence. */
+    offer: [
+        String.raw `${OFFER}\s+(?:record|add|create|set up)\s+(?:a|an|that|this)\s+(?:aftercheck\s+)?follow-?up`,
     ],
+    offerIt: [String.raw `${OFFER}\s+record\s+(?:one|it|that|this|these|them)`],
     /**
      * The message says a follow-up was recorded. Only real evidence counts: an offer
      * ("I can record this as an aftercheck follow-up") is exactly the case to catch.
@@ -81,15 +86,24 @@ export const PHRASES = {
         String.raw `\b(?:recorded|added|created|saved|wrote) (?:a|an|the|this|that|it as an?) (?:aftercheck )?follow-?up`,
     ],
 };
-function anyOf(parts) {
-    return new RegExp(String.raw `\b(?:${parts.join("|")})\b`, "i");
+function anyOf(parts, flags = "i") {
+    return new RegExp(String.raw `\b(?:${parts.join("|")})\b`, flags);
 }
 const CHECK = anyOf(PHRASES.check);
+const CHECK_OR_NOUN = anyOf(PHRASES.checkOrNoun);
+const EACH_CHECK_OR_NOUN = anyOf(PHRASES.checkOrNoun, "gi");
+const SCHEDULED = anyOf(PHRASES.scheduled);
 const LATER = anyOf(PHRASES.later);
 const STRONG = anyOf(PHRASES.strong);
+const OFFERED = anyOf(PHRASES.offer);
+const OFFERED_IT = anyOf(PHRASES.offerIt);
 const HANDLED = new RegExp(`(?:${PHRASES.handled.join("|")})`, "gi");
 /** A negation in the two words before a match: "I haven't recorded a follow-up", "not yet created a follow-up". */
 const NEGATED = /(?:\b(?:not|never|no)|n['’]t)(?:\s+[\w'’-]+){0,2}\s+$/i;
+/** Before a verb: the start of a clause, or a word a verb follows ("to check", "I'll watch"). */
+const VERB_BEFORE = /(?:^|[,:;|("“—–]|\s-|\b(?:to|and|or|then|please|also|just|again|let['’]?s|I|we|you|(?:I|we|you)['’](?:d|ll)|will|would|should|can|could|must|might|may))[\s*_]*$/i;
+/** After a verb: its object ("check the rate"), where a noun would have a verb or nothing. */
+const OBJECT_AFTER = /^\s+(?:the|that|if|whether|how|it|them|for)\b/i;
 /** Does the message say a follow-up was recorded (and not that it wasn't)? */
 export function saysRecorded(text) {
     for (const match of text.matchAll(HANDLED)) {
@@ -111,18 +125,97 @@ export function sentencesOf(text) {
         .map((sentence) => sentence.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").trim())
         .filter((sentence) => sentence.length > 0);
 }
-/** The first sentence that defers a check to later, if the message doesn't already record it. */
-export function findDeferredCheck(text) {
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const DATES = new RegExp(String.raw `\b(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})(?:st|nd|rd|th)?\s+(${MONTH})(?:\s+(\d{4}))?|(${MONTH})\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?)\b`, "gi");
+const DAY_MS = 86_400_000;
+function dayNumber(year, month, day) {
+    return Math.round(Date.UTC(year, month, day) / DAY_MS);
+}
+function isoDay(day) {
+    return new Date(day * DAY_MS).toISOString().slice(0, 10);
+}
+/** The dates a sentence names, as day numbers. Without a year, the one nearest to `today`. */
+function datesIn(sentence, today) {
+    const thisYear = new Date(today * DAY_MS).getUTCFullYear();
+    return [...sentence.matchAll(DATES)].map(([, isoYear, isoMonth, isoDate, dayFirst, monthAfter, yearA, monthFirst, dayAfter, yearB]) => {
+        if (isoYear)
+            return dayNumber(Number(isoYear), Number(isoMonth) - 1, Number(isoDate));
+        const month = MONTHS.indexOf((monthAfter ?? monthFirst ?? "").slice(0, 3).toLowerCase());
+        const day = Number(dayFirst ?? dayAfter);
+        const year = yearA ?? yearB;
+        if (year)
+            return dayNumber(Number(year), month, day);
+        const [nearest = 0] = [thisYear - 1, thisYear, thisYear + 1]
+            .map((candidate) => dayNumber(candidate, month, day))
+            .toSorted((a, b) => Math.abs(a - today) - Math.abs(b - today));
+        return nearest;
+    });
+}
+function localDay(now) {
+    return dayNumber(now.getFullYear(), now.getMonth(), now.getDate());
+}
+const COUNTS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fourteen: 14, thirty: 30 };
+const UNIT_DAYS = { hour: 1 / 24, day: 1, week: 7, month: 30 };
+const SPAN = /\b(\d+|an?|(?:a )?few|(?:a )?couple(?: of)?|several|one|two|three|four|five|six|seven|eight|nine|ten|fourteen|thirty)\s+(hour|day|week|month)s?\b/i;
+/** The day a deferred check is for, YYYY-MM-DD, when the sentence says: a date still to come, "tomorrow", "in 5 days", "next week". */
+export function dayDeferredTo(sentence, now) {
+    const today = localDay(now);
+    const coming = datesIn(sentence, today).filter((day) => day > today);
+    if (coming.length > 0)
+        return isoDay(Math.min(...coming));
+    if (/\btomorrow\b(?!['’]s)/i.test(sentence))
+        return isoDay(today + 1);
+    const span = SPAN.exec(sentence);
+    if (span?.[1] && span[2] && LATER.test(sentence)) {
+        const count = Number(span[1]) || COUNTS[span[1].toLowerCase()] || 3;
+        const days = Math.round(count * (UNIT_DAYS[span[2].toLowerCase()] ?? 1));
+        if (days >= 1)
+            return isoDay(today + days);
+    }
+    if (/\bnext week\b(?!['’]s)/i.test(sentence))
+        return isoDay(today + 7);
+    if (/\bnext month\b/i.test(sentence))
+        return isoDay(today + 30);
+    return undefined;
+}
+/** Leaves out what isn't said to the user: inline code, links' targets and file paths. */
+function plain(sentence) {
+    return sentence
+        .replace(/`[^`]*`/g, "X")
+        .replace(/\]\([^)]*\)/g, "]")
+        .replace(/(?:~|\.{1,2})?(?:\/[\w.@-]+){2,}/g, "X");
+}
+function defersCheck(raw, now) {
+    const sentence = plain(raw);
+    // Someone else's words: 'agents often say "keep an eye on it"'.
+    const unquoted = sentence.replace(/["“][^"”]*(?:["”]|$)/g, "X");
+    if (STRONG.test(unquoted) || OFFERED.test(unquoted))
+        return true;
+    const isCheck = CHECK.test(sentence);
+    if (OFFERED_IT.test(unquoted) && (isCheck || CHECK_OR_NOUN.test(sentence)))
+        return true;
+    const today = localDay(now);
+    const isDated = datesIn(sentence, today).some((day) => day > today);
+    if (!isDated && !LATER.test(sentence))
+        return false;
+    if (isCheck)
+        return true;
+    const words = [...sentence.matchAll(EACH_CHECK_OR_NOUN)];
+    const isVerb = words.some((word) => VERB_BEFORE.test(sentence.slice(0, word.index)) || (!/up$/i.test(word[0]) && OBJECT_AFTER.test(sentence.slice(word.index + word[0].length))));
+    return isVerb || (words.length > 0 && SCHEDULED.test(sentence));
+}
+/** The first sentence that defers a check to later, if the message doesn't already record it. `now` is when it was said. */
+export function findDeferredCheck(text, now) {
     if (saysRecorded(text))
         return undefined;
-    const hit = sentencesOf(text).find((sentence) => STRONG.test(sentence) || (CHECK.test(sentence) && LATER.test(sentence)));
+    const hit = sentencesOf(text).find((sentence) => defersCheck(sentence, now));
     if (!hit)
         return undefined;
     return hit.length > MAX_QUOTE ? `${hit.slice(0, MAX_QUOTE - 1)}…` : hit;
 }
 /** Does the sentence defer a check by its phrase alone ("keep an eye on"), without needing a date? */
 export function isStrongDeferral(sentence) {
-    return STRONG.test(sentence);
+    return STRONG.test(sentence) || OFFERED.test(sentence) || OFFERED_IT.test(sentence);
 }
 export function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -235,7 +328,7 @@ export function stopGuard(input, env, options) {
         }
     }
     const text = input.last_assistant_message ?? turn.lastText ?? "";
-    const sentence = findDeferredCheck(text);
+    const sentence = findDeferredCheck(text, options.now);
     if (!sentence)
         return { block: false, why: "no deferred check in the last message" };
     if (turn.recorded)

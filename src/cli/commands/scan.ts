@@ -39,9 +39,14 @@ function plural(count: number, noun: string): string {
 
 function printFound(context: CommandContext, found: readonly DeferredCheck[], withProject: boolean): void {
   for (const item of found) {
-    const where = withProject ? `${item.project}, ` : "";
     context.out(`- ${item.at.slice(0, 10)}  ${item.sentence}`);
-    context.out(context.style(`              ${where}claude --resume ${item.session}`, "dim"));
+    const facts = [
+      withProject ? item.project : undefined,
+      item.due ? `for ${item.due}` : undefined,
+      item.times > 1 ? `said ${item.times} times` : undefined,
+      `claude --resume ${item.session}`,
+    ].filter(Boolean);
+    context.out(context.style(`              ${facts.join(", ")}`, "dim"));
   }
 }
 
@@ -52,7 +57,8 @@ async function review(context: CommandContext, likely: readonly DeferredCheck[],
     .map((item) => ({ item, order: Math.random() }))
     .toSorted((a, b) => a.order - b.order)
     .slice(0, count);
-  context.out(`Is each of these a check your agent put off? y = yes, n = no, q = stop. Nothing is saved.\n`);
+  context.out("For each one: did someone still have to check this later? y = yes, n = no, q = stop. Nothing is saved.");
+  context.out("A promise to do something else (\"I'll open the PR tomorrow\") is a no.\n");
   let right = 0;
   let judged = 0;
   for (const [index, { item }] of sample.entries()) {

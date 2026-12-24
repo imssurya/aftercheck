@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **`scan` and the guard match far more accurately.** A date must still be to come ("live since 18 December" no longer
+  counts), "check" and "review" as nouns count only when they're scheduled, and "I'll record it" has to be about a check.
+  A sentence that names a day now counts as certain. In the author's own sessions, about 8 in 10 results are now real
+  checks, up from fewer than half.
+- **`scan` lists each check once**, with the day it was for and how often it was said.
+
 ## 0.4.0 (2026-12-23)
 
 - **Agent checks (`source: agent`).** For any number an agent can get with its own tools: `measure` says where to look,

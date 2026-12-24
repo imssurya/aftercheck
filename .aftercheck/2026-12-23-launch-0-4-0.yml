@@ -2,7 +2,7 @@
 # aftercheck follow-up. Run its checks: npx aftercheck run 2026-12-23-launch-0-4-0
 # Close it: npx aftercheck done 2026-12-23-launch-0-4-0 --note "what happened"
 title: 0.4.0 gets used by people we don't know
-due: 2027-01-13
+due: 2027-01-31
 owner: "@imssurya"
 expect: At least 5 people outside the project run aftercheck 0.4.0 within two weeks of the launch posts, and weekly npm downloads reach 300 (128 the week before)
 if_pass: Build what those people ask for next

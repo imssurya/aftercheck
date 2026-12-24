@@ -8,13 +8,17 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { MS } from "../core/dates.js";
 import { redact } from "../core/redact.js";
-import { blocksOf, findDeferredCheck, isPrompt, isRecord, isStrongDeferral, recordsFollowup } from "../guard/stop-guard.js";
+import { blocksOf, dayDeferredTo, findDeferredCheck, isPrompt, isRecord, isStrongDeferral, recordsFollowup } from "../guard/stop-guard.js";
 
 export interface DeferredCheck {
   /** ISO time of the prompt that started the turn. */
   at: string;
   sentence: string;
-  /** likely: a phrase that always defers ("keep an eye on"), or a turn that also committed, merged or deployed. */
+  /** The day it was for, YYYY-MM-DD, when the sentence says. */
+  due?: string;
+  /** How often it was said: the same check often comes up in several sessions. */
+  times: number;
+  /** likely: it names a day, a phrase that always defers ("keep an eye on"), or a turn that also committed, merged or deployed. */
   confidence: "likely" | "maybe";
   session: string;
   project: string;
@@ -25,7 +29,7 @@ export interface ScanResult {
   turns: number;
   /** Turns that recorded a follow-up. */
   recorded: number;
-  /** Deferred checks with no follow-up recorded then or later in the session, newest first. */
+  /** Deferred checks with no follow-up recorded then or later in the session, newest first, each listed once. */
   forgotten: DeferredCheck[];
 }
 
@@ -123,6 +127,40 @@ async function readSessions(files: readonly string[]): Promise<{ file: string; t
   return sessions;
 }
 
+/** Words too common in these sentences to tell two checks apart. */
+const COMMON = new Set(
+  "about after again around before check checked checking date days from have into keep last later look more next once over recheck same should still that them then there they this today tomorrow until watch week weeks when will with your january february march april june july august september october november december".split(" "),
+);
+
+function keywords(sentence: string): Set<string> {
+  const words = sentence.toLowerCase().match(/[a-z]{4,}/g) ?? [];
+  return new Set(words.map((word) => word.replace(/s$/, "")).filter((word) => !COMMON.has(word)));
+}
+
+/** The same check said twice: for the same day with a word in common, or in nearly the same words. */
+function isRepeat(a: DeferredCheck, b: DeferredCheck): boolean {
+  if (a.project !== b.project) return false;
+  const [wordsA, wordsB] = [keywords(a.sentence), keywords(b.sentence)];
+  const shared = [...wordsA].filter((word) => wordsB.has(word)).length;
+  if (a.due !== undefined && a.due === b.due) return shared > 0 || wordsA.size === 0 || wordsB.size === 0;
+  return shared > 0 && shared / (wordsA.size + wordsB.size - shared) >= 0.6;
+}
+
+/** Keeps the newest mention of each check, with a count. */
+function withoutRepeats(found: readonly DeferredCheck[]): DeferredCheck[] {
+  const kept: DeferredCheck[] = [];
+  for (const item of found) {
+    const same = kept.find((other) => isRepeat(other, item));
+    if (!same) {
+      kept.push({ ...item });
+      continue;
+    }
+    same.times += 1;
+    if (item.confidence === "likely") same.confidence = "likely";
+  }
+  return kept;
+}
+
 export async function scan(options: ScanOptions): Promise<ScanResult> {
   const result: ScanResult = { sessions: 0, turns: 0, recorded: 0, forgotten: [] };
   for (const { file, turns } of await readSessions(await transcripts(options))) {
@@ -137,18 +175,21 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
     const lastRecorded = turns.findLastIndex((turn) => turn.recorded);
     for (const turn of recent) {
       if (turns.indexOf(turn) <= lastRecorded) continue;
-      const sentence = findDeferredCheck(turn.text);
+      const sentence = findDeferredCheck(turn.text, new Date(turn.at));
       if (sentence === undefined) continue;
+      const due = dayDeferredTo(sentence, new Date(turn.at));
       result.forgotten.push({
         at: turn.at,
         sentence: redact(sentence),
-        confidence: turn.shipped || isStrongDeferral(sentence) ? "likely" : "maybe",
+        ...(due === undefined ? {} : { due }),
+        times: 1,
+        confidence: due !== undefined || turn.shipped || isStrongDeferral(sentence) ? "likely" : "maybe",
         session: path.basename(file, ".jsonl"),
         project: path.basename(cwd),
       });
     }
   }
-  result.forgotten.sort((a, b) => b.at.localeCompare(a.at));
+  result.forgotten = withoutRepeats(result.forgotten.toSorted((a, b) => b.at.localeCompare(a.at)));
   return result;
 }
 
