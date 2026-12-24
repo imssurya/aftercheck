@@ -202,6 +202,13 @@ describe("a check that's already recorded", () => {
     expect(await stopsFor("Check the crash rate in the shop on 28 December.", files)).toBe(true);
   });
 
+  it("isn't asked for again when the message says it's due and names the same device", async () => {
+    const files = { "home/.aftercheck/projects/web-1/a.yml": due("Hear the new ringtone on the P40") };
+    expect(await stopsFor("**28 December:** your first check is due, the sound test on the P40.", files)).toBe(false);
+    expect(await stopsFor("**28 December:** your first check is due, the sound test on the P50.", files)).toBe(true);
+    expect(await stopsFor("Check the crash rate on the P40 on 28 December.", files)).toBe(true);
+  });
+
   it("is still asked for when it's another one, another day, or closed", async () => {
     expect(await stopsFor("Check the crash rate on 28 December.", { "shop/.aftercheck/a.yml": due("Prices") })).toBe(true);
     expect(await stopsFor("Check the prices on 29 December.", { "shop/.aftercheck/a.yml": due("Prices") })).toBe(true);

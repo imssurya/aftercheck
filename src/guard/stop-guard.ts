@@ -628,6 +628,11 @@ const NAMES_NO_CHECK = new RegExp(String.raw`^(?:${MONTH}|${WEEKDAY}|first|real|
 /** Reports a check that exists, where "check the prices on Monday" asks for one. */
 const SAYS_DUE = /\b(?:checks?|follow-?ups?|reminders?)\s+(?:is|are|comes?|falls?)\s+due\b/i;
 
+/** Names like "S23" or "v2", which `keywords` leaves out. */
+function modelNames(text: string): string[] {
+  return text.toLowerCase().match(/\b[a-z]+\d+\b/g) ?? [];
+}
+
 /**
  * Is the sentence about a check that's already recorded: open, for the day it names, and about the same thing? In another
  * project it takes more to be sure. A sentence that only says something is due ("28 December: your first check is due")
@@ -636,14 +641,14 @@ const SAYS_DUE = /\b(?:checks?|follow-?ups?|reminders?)\s+(?:is|are|comes?|falls
 function isRecordedFor(sentence: string, dir: string, env: Env, now: Date): boolean {
   const day = dayDeferredTo(sentence, now);
   if (day === undefined) return false;
-  const words = [...keywords(sentence)].filter((word) => !NAMES_NO_CHECK.test(word));
-  const onlyReports = words.length === 0 && /\bdue\b/i.test(sentence);
   const isReport = SAYS_DUE.test(sentence);
+  const words = [...keywords(sentence), ...(isReport ? modelNames(sentence) : [])].filter((word) => !NAMES_NO_CHECK.test(word));
+  const onlyReports = words.length === 0 && /\bdue\b/i.test(sentence);
   return [...new Set([...filesIn(dir), ...followupFiles(env)])].some((file) => {
     try {
       const { due, isOpen, text } = peek(file);
       if (!isOpen || due !== day) return false;
-      const known = keywords(text);
+      const known = new Set([...keywords(text), ...modelNames(text)]);
       // "The sound check for Web Shop is due" may name the project, not the title.
       if (isReport) for (const word of keywords(path.basename(path.dirname(file)))) known.add(word);
       return onlyReports || words.filter((word) => known.has(word)).length >= (isReport || path.dirname(file) === dir ? 1 : 2);
