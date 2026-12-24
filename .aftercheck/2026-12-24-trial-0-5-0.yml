@@ -17,5 +17,6 @@ checks:
   - source: manual
     items:
       - The author has said what was annoying in the two weeks
+      - The author looked through the folded lines (older, probably settled) and said how many were still open
 status: open
 created: 2026-12-24
