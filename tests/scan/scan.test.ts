@@ -1,10 +1,11 @@
 import { utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
+import zlib from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { projectFolderName } from "../../src/scan/scan.js";
+import { projectFolderName } from "../../src/scan/sessions.js";
 import { runCli } from "../helpers/cli.js";
 import type { CliRun } from "../helpers/cli.js";
-import { tempRepo } from "../helpers/temp.js";
+import { tempFolder, tempRepo } from "../helpers/temp.js";
 
 const NOW = new Date("2026-12-23T09:00:00Z");
 const REPO = "/home/dev/shop";
@@ -90,7 +91,7 @@ describe("aftercheck scan", () => {
       },
       ["--json"],
     );
-    expect(JSON.parse(result.stdout)).toEqual({ days: 30, sessions: 1, turns: 2, recorded: 1, forgotten: [] });
+    expect(JSON.parse(result.stdout)).toEqual({ days: 30, sessions: 1, agents: { claude: 1 }, turns: 2, recorded: 1, forgotten: [] });
   });
 
   it("stays in this repo unless asked, and tells look-alike folders apart", async () => {
@@ -107,7 +108,7 @@ describe("aftercheck scan", () => {
   it("hides tokens, and says so when there is nothing to read", async () => {
     const found = await scanWith({ [`${HERE}/s1`]: transcript({ day: "2026-12-20", says: "Keep an eye on ghp_abcdefghijklmnopqrstuv." }) });
     expect(found.stdout).toContain("Keep an eye on [redacted]");
-    expect((await scanWith({})).stdout).toContain("No Claude Code sessions in this repo in the last 30 days.");
+    expect((await scanWith({})).stdout).toContain("No Claude Code, Codex or Gemini CLI sessions in this repo in the last 30 days.");
     expect((await scanWith({}, ["--days", "0"])).code).toBe(2);
   });
 
@@ -116,7 +117,7 @@ describe("aftercheck scan", () => {
     const file = path.join(config, `projects/${HERE}/s1.jsonl`);
     await writeFile(file, transcript({ day: "2026-12-20", says: "Keep an eye on A." }));
     await utimes(file, new Date("2026-10-01"), new Date("2026-10-01"));
-    expect((await runCli(["scan"], { cwd: REPO, now: NOW, env: { CLAUDE_CONFIG_DIR: config } })).stdout).toContain("No Claude Code sessions");
+    expect((await runCli(["scan"], { cwd: REPO, now: NOW, env: { CLAUDE_CONFIG_DIR: config } })).stdout).toContain("No Claude Code, Codex or Gemini CLI sessions");
   });
 
   it("--review counts how often the person agrees", async () => {
@@ -126,5 +127,90 @@ describe("aftercheck scan", () => {
     const result = await scanWith(sessions, ["--review", "5"], (question) => Promise.resolve(question.includes("on A") ? "y" : "n"));
     expect(result.stdout).toContain("Right: 1 of 2 (50%).");
     expect((await scanWith(sessions, ["--review", "5"])).stderr).toContain("needs a terminal");
+  });
+});
+
+const DAY = ".codex/sessions/2026/12/20";
+
+/** A Codex session with one turn. */
+function codex(meta: object, says: string, call?: object): string {
+  return [
+    { timestamp: "2026-12-20T10:00:00Z", type: "session_meta", payload: { id: "codex-1", cwd: REPO, source: "cli", ...meta } },
+    { timestamp: "2026-12-20T10:00:01Z", type: "event_msg", payload: { type: "task_started" } },
+    ...(call ? [{ timestamp: "2026-12-20T10:00:02Z", type: "response_item", payload: { type: "function_call", ...call } }] : []),
+    { timestamp: "2026-12-20T10:00:03Z", type: "response_item", payload: { type: "function_call_output", output: "Keep an eye on O." } },
+    { timestamp: "2026-12-20T10:00:04Z", type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: `Merged. ${says}` }] } },
+  ]
+    .map((entry) => JSON.stringify(entry))
+    .join("\n");
+}
+
+function gemini(...entries: object[]): string {
+  return [{ sessionId: "gemini-1", projectHash: "x", kind: "main" }, ...entries].map((entry) => JSON.stringify(entry)).join("\n");
+}
+
+function user(id: string): object {
+  return { id, timestamp: "2026-12-21T10:00:00Z", type: "user", content: [{ text: "Do it" }] };
+}
+
+function answer(id: string, says: string): object {
+  return { id, timestamp: "2026-12-21T10:01:00Z", type: "gemini", content: `Merged. ${says}` };
+}
+
+async function scanHome(files: Record<string, string>, args: string[] = []): Promise<CliRun> {
+  return runCli(["scan", ...args], { cwd: REPO, now: NOW, env: { HOME: await tempFolder(files) } });
+}
+
+describe("aftercheck scan with other agents", () => {
+  it("reads Codex and Gemini CLI sessions, and says how to go back to each", async () => {
+    const result = await scanHome({
+      [`${DAY}/rollout-2026-12-20T10-00-00-codex-1.jsonl`]: codex({}, "Keep an eye on A."),
+      ".gemini/tmp/shop/.project_root": REPO,
+      ".gemini/tmp/shop/chats/session-1.jsonl": gemini(user("1"), answer("2", "Keep an eye on B.")),
+      [`.claude/projects/${HERE}/s1.jsonl`]: transcript({ day: "2026-12-22", says: "Keep an eye on C." }),
+    });
+    expect(result.stdout).toContain("(1 Claude Code, 1 Codex and 1 Gemini CLI sessions, last 30 days; 0 turns recorded a follow-up)");
+    expect(result.stdout).toContain("Keep an eye on A.\n              codex resume codex-1");
+    expect(result.stdout).toContain("Keep an eye on B.\n              gemini --resume gemini-1");
+    expect(result.stdout).toContain("claude --resume s1");
+  });
+
+  it("leaves out Codex subagents, other projects and what was recorded", async () => {
+    const record = { name: "add_followup", namespace: "mcp__aftercheck", arguments: "{}" };
+    const files = {
+      [`${DAY}/rollout-1.jsonl`]: codex({ thread_source: "subagent" }, "Keep an eye on A."),
+      [`${DAY}/rollout-2.jsonl`]: codex({ source: { subagent: "review" } }, "Keep an eye on B."),
+      [`${DAY}/rollout-3.jsonl`]: codex({ cwd: "/home/dev/blog" }, "Keep an eye on C."),
+      [`${DAY}/rollout-4.jsonl`]: codex({}, "Keep an eye on D.", record),
+      ".codex/archived_sessions/rollout-5.jsonl": codex({}, "Keep an eye on E."),
+    };
+    expect(letters(await scanHome(files, ["--json"]))).toEqual(["E"]);
+    expect(letters(await scanHome(files, ["--json", "--all-projects"]))).toEqual(["C", "E"]);
+  });
+
+  it("follows a Gemini CLI chat that went back or was written again", async () => {
+    const result = await scanHome(
+      {
+        ".gemini/tmp/shop/.project_root": `${REPO}\n`,
+        ".gemini/tmp/shop/chats/session-1.jsonl": gemini(
+          user("1"),
+          answer("2", "Keep an eye on A."),
+          user("3"),
+          answer("4", "Keep an eye on B."),
+          { $rewindTo: "3" },
+          { $set: { lastUpdated: "x" } },
+          answer("2", "Keep an eye on C."),
+        ),
+        ".gemini/tmp/gone/chats/session-2.jsonl": gemini(user("1"), answer("2", "Keep an eye on D.")),
+      },
+      ["--json", "--all-projects"],
+    );
+    expect(letters(result)).toEqual(["C"]);
+  });
+
+  it.runIf(typeof zlib.zstdCompressSync === "function")("reads the sessions Codex has compressed", async () => {
+    const home = await tempFolder({ [`${DAY}/x`]: "", [`${DAY}/rollout-bad.jsonl.zst`]: "not zstd" });
+    await writeFile(path.join(home, DAY, "rollout-1.jsonl.zst"), zlib.zstdCompressSync(codex({}, "Keep an eye on A.")));
+    expect(letters(await runCli(["scan", "--json"], { cwd: REPO, now: NOW, env: { HOME: home } }))).toEqual(["A"]);
   });
 });

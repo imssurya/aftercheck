@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import path from "node:path";
 import { daysAgo, scan } from "../../scan/scan.js";
 import type { DeferredCheck, ScanResult } from "../../scan/scan.js";
+import type { ScanAgent } from "../../scan/sessions.js";
 import { parseCommandArgs } from "../args.js";
 import { createContext, UsageError } from "../context.js";
 import type { CliIo, CommandContext } from "../context.js";
@@ -10,8 +10,8 @@ import { pick, withoutAnswered } from "./pick.js";
 
 const USAGE = `aftercheck scan [--days 30] [--all-projects] [--all] [--json]
 
-  Finds checks your agent put off in past Claude Code sessions ("keep an eye on the error rate")
-  and never recorded. Reads the transcripts on this machine; nothing is sent anywhere.
+  Finds checks your agent put off in past sessions ("keep an eye on the error rate") and never recorded.
+  Reads the Claude Code, Codex and Gemini CLI sessions on this machine; nothing is sent anywhere.
 
   --days <n>        How far back to look (default 30)
   --all-projects    Every project, not only this repo
@@ -20,6 +20,21 @@ const USAGE = `aftercheck scan [--days 30] [--all-projects] [--all] [--json]
   --review <n>      Judge n random likely matches (y/n) to see how often the scan is right`;
 
 const SHOWN = 20;
+
+const AGENTS: Record<ScanAgent, { name: string; resume: string }> = {
+  claude: { name: "Claude Code", resume: "claude --resume" },
+  codex: { name: "Codex", resume: "codex resume" },
+  gemini: { name: "Gemini CLI", resume: "gemini --resume" },
+};
+
+/** "3 Claude Code sessions", "3 Claude Code and 1 Codex sessions". */
+function sessionsText({ agents, sessions }: ScanResult): string {
+  const counts = Object.entries(AGENTS).flatMap(([id, { name }]) => {
+    const count = agents[id as ScanAgent];
+    return count === undefined ? [] : [`${count} ${name}`];
+  });
+  return `${counts.length > 2 ? `${counts.slice(0, -1).join(", ")} and ${counts.at(-1)}` : counts.join(" and ")} session${sessions === 1 ? "" : "s"}`;
+}
 
 function wholeNumber(text: string | undefined, fallback: number, flag: string): number {
   const value = text === undefined ? fallback : Number(text);
@@ -46,7 +61,7 @@ function printFound(context: CommandContext, found: readonly DeferredCheck[], wi
       withProject ? item.project : undefined,
       item.due ? `for ${item.due}` : undefined,
       item.times > 1 ? `said ${item.times} times` : undefined,
-      `claude --resume ${item.session}`,
+      `${AGENTS[item.agent].resume} ${item.session}`,
     ].filter(Boolean);
     context.out(context.style(`              ${facts.join(", ")}`, "dim"));
   }
@@ -78,9 +93,9 @@ function printSummary(context: CommandContext, result: ScanResult, days: number,
   const likely = result.forgotten.filter((item) => item.confidence === "likely");
   const maybe = result.forgotten.length - likely.length;
   const where = options.allProjects ? "across your projects" : "in this repo";
-  const looked = `${plural(result.sessions, "Claude Code session")}, last ${plural(days, "day")}`;
+  const looked = `${sessionsText(result)}, last ${plural(days, "day")}`;
   if (result.sessions === 0) {
-    context.out(`No Claude Code sessions ${where} in the last ${plural(days, "day")}. Try --days 90${options.allProjects ? "" : " or --all-projects"}.`);
+    context.out(`No Claude Code, Codex or Gemini CLI sessions ${where} in the last ${plural(days, "day")}. Try --days 90${options.allProjects ? "" : " or --all-projects"}.`);
     return;
   }
   const shown = options.all ? result.forgotten : likely.slice(0, SHOWN);
@@ -117,7 +132,7 @@ export async function scanCommand(args: string[], io: CliIo): Promise<number> {
   const context = await createContext(io, values);
   const allProjects = values["all-projects"] ?? false;
   const result = await scan({
-    projectsDir: path.join(io.env.CLAUDE_CONFIG_DIR ?? path.join(homedir(), ".claude"), "projects"),
+    env: io.env,
     root: allProjects ? undefined : repoRoot(io.cwd),
     since: daysAgo(io.now, days),
   });
