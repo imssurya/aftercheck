@@ -56,6 +56,13 @@ describe("aftercheck next", () => {
     ]);
   });
 
+  it("shortens a long closing note", async () => {
+    await add("shop", "Orders", "today");
+    await cli("shop", ["done", "orders", "--note", "Every order synced. ".repeat(20)]);
+    const line = (await cli("shop", ["next"])).stdout.split("\n").find((text) => text.includes("Orders:"));
+    expect(line).toBe(`- done  Orders: ${"Every order synced. ".repeat(4)}Every…  (shop, 2026-12-24)`);
+  });
+
   it("knows only this repo without private follow-ups", async () => {
     expect((await cli("shop", ["next"])).stdout).toBe("No follow-ups are open.\n");
     await add("shop", "Orders", "today");

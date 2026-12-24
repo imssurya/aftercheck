@@ -23,12 +23,20 @@ function printOpen(context: CommandContext, heading: string, items: readonly Age
   context.out("");
 }
 
+const NOTE_LENGTH = 90;
+
+/** Closing notes can be long. The file and the board have all of it. */
+function shorten(note: string): string {
+  const line = note.replace(/\s+/g, " ");
+  return line.length <= NOTE_LENGTH ? line : `${line.slice(0, NOTE_LENGTH).replace(/\s+\S*$/, "")}…`;
+}
+
 function printClosed(context: CommandContext, items: readonly ClosedItem[]): void {
   if (items.length === 0) return;
   context.out(context.style("Recently closed", "bold"));
   for (const item of items) {
     const color = item.result === "pass" ? "green" : item.result === "fail" ? "red" : "dim";
-    const note = item.note ? `: ${item.note}` : "";
+    const note = item.note ? `: ${shorten(item.note)}` : "";
     context.out(`- ${context.style(item.result ?? "done", color)}  ${item.title}${note}  ${context.style(`(${item.project}, ${item.closed})`, "dim")}`);
   }
   context.out("");
