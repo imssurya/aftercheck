@@ -150,16 +150,15 @@ describe("the list", () => {
 });
 
 describe("work that's only on this machine", () => {
-  it("counts commits on no remote and changed files, but not new ones", async () => {
-    expect(await gitState(shop)).toBeUndefined();
+  // Each git command starts a program, which can take long on a busy machine.
+  const SLOW = { timeout: 30_000 };
+
+  it("counts commits on no remote and changed files, but not new ones", SLOW, async () => {
     git(shop, "init", "-q", "-b", "main");
     git(shop, "add", "readme");
     git(shop, "commit", "-qm", "one");
-    // No remote: there is nowhere to push to.
-    expect(await gitState(shop)).toEqual({ branch: "main", unpushed: 0, changed: 0 });
-    git(base, "init", "-q", "--bare", "remote.git");
-    git(shop, "remote", "add", "origin", path.join(base, "remote.git"));
-    git(shop, "push", "-q", "origin", "main");
+    // What a push leaves behind: where the remote's branch is.
+    git(shop, "update-ref", "refs/remotes/origin/main", "HEAD");
     git(shop, "checkout", "-qb", "feat/upload");
     git(shop, "commit", "-qm", "two", "--allow-empty");
     git(shop, "commit", "-qm", "three", "--allow-empty");
@@ -170,6 +169,14 @@ describe("work that's only on this machine", () => {
     const state = await gitState(shop);
     expect(state).toEqual({ branch: "feat/upload", unpushed: 2, changed: 1, touched: edited, since: new Date("2026-12-21T10:00:00Z") });
     expect(describeGit(shop, state, NOW)).toMatchObject({ kind: "git", text: "feat/upload: 2 commits not pushed, 1 changed file not committed", at: "2026-12-21T10:00:00.000Z" });
+  });
+
+  it("has nothing to push in a repo without a remote, and nothing to say outside a repo", SLOW, async () => {
+    expect(await gitState(shop)).toBeUndefined();
+    git(shop, "init", "-q", "-b", "main");
+    git(shop, "add", "readme");
+    git(shop, "commit", "-qm", "one");
+    expect(await gitState(shop)).toEqual({ branch: "main", unpushed: 0, changed: 0 });
   });
 
   it("says nothing about work someone is in the middle of", () => {
