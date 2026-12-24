@@ -47,6 +47,21 @@ p { margin: 0; }
 
 code { font-family: ui-monospace, monospace; font-size: 0.94em; }
 
+#views { display: flex; gap: 16px; margin: 0 0 10px var(--margin); }
+#views[hidden] { display: none; }
+#views button {
+  min-height: 28px;
+  padding: 3px 0 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--faded);
+  font: 600 13px/1.3 var(--slab);
+  cursor: pointer;
+}
+#views button:hover { color: var(--ink); }
+#views button[aria-pressed="true"] { border-color: var(--stamp); color: var(--stamp); }
+
 /* The slip */
 
 .day { display: grid; grid-template-columns: var(--margin) minmax(0, 1fr); }
@@ -57,7 +72,7 @@ code { font-family: ui-monospace, monospace; font-size: 0.94em; }
 .late .date { color: var(--late); }
 
 .check { padding: 10px 0 11px; border-top: 1px solid var(--rule); }
-.day:first-child .check:first-child, .today + .day .check:first-child { border-top: 0; }
+.day:first-child .check:first-child, .today + .day .check:first-child, .project > .where + .day .check:first-child { border-top: 0; }
 
 .title {
   display: block;
@@ -72,6 +87,10 @@ code { font-family: ui-monospace, monospace; font-size: 0.94em; }
   cursor: pointer;
 }
 .title:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--faded); }
+
+.text { font-weight: 600; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+.turns .date { margin: 0; padding-right: 14px; font-size: 15px; font-weight: 600; line-height: 1.2; }
+.more { margin: 2px 0 12px; }
 
 .where { color: var(--faded); overflow-wrap: anywhere; }
 .where strong { color: var(--late); font-weight: 600; }
@@ -131,6 +150,13 @@ code { font-family: ui-monospace, monospace; font-size: 0.94em; }
 :focus-visible { outline: 2px solid var(--stamp); outline-offset: 2px; }
 /* Focus only lands here by script, after a change, so screen readers hear the new count. */
 h1:focus { outline: none; }
+
+/* By project */
+
+.project + .project { margin-top: 22px; padding-top: 14px; border-top: 2px solid var(--stamp); }
+.project h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.project > .where { margin-bottom: 2px; }
+.results { border-top: 1px solid var(--rule); }
 
 /* Lately closed */
 

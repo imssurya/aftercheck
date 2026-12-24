@@ -146,6 +146,16 @@ describe("what the board does", () => {
     expect(after.open.map(({ title }) => title)).toContain("Approve the text");
   });
 
+  it("lists the projects in order, and remembers how the list was sorted", async () => {
+    const before = await board();
+    expect(before.projects.map(({ project }) => project)).toEqual(["shop", "web"]);
+    expect(before.view).toBe("day");
+    expect((await act({ action: "view", view: "project" })).status).toBe(200);
+    expect((await board()).view).toBe("project");
+    expect((await act({ action: "view", view: "colour" })).status).toBe(400);
+    expect((await board()).view).toBe("project");
+  });
+
   it("closes, moves and drops, and says what to commit", async () => {
     expect(await act({ action: "done", dir: web.dir, id: "2026-12-24-prices", result: "pass", note: " Same " })).toMatchObject({ status: 200, message: "Passed and closed." });
     expect(await act({ action: "done", dir: web.dir, id: "2026-12-24-reading", result: "fail" })).toMatchObject({ message: "Failed. Round 1 saved, next on 2027-01-03." });

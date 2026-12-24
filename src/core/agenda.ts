@@ -32,6 +32,8 @@ export interface AgendaItem {
 
 export interface ClosedItem {
   project: string;
+  /** The project's folder. */
+  root: string;
   id: string;
   title: string;
   closed: string;
@@ -56,10 +58,10 @@ export interface Agenda {
 const WEEK = 7;
 const RECENT = 14;
 
-function closedItems(project: string, { id, data }: LoadedFollowup): ClosedItem[] {
-  const rounds = data.history.map(({ closed, result, note }) => ({ project, id, title: data.title, closed, result, note }));
+function closedItems({ name: project, store: { root } }: Project, { id, data }: LoadedFollowup): ClosedItem[] {
+  const rounds = data.history.map(({ closed, result, note }) => ({ project, root, id, title: data.title, closed, result, note }));
   if (data.status !== "done") return rounds;
-  return [...rounds, { project, id, title: data.title, closed: data.closed ?? data.due, result: data.result, note: data.note }];
+  return [...rounds, { project, root, id, title: data.title, closed: data.closed ?? data.due, result: data.result, note: data.note }];
 }
 
 export function buildAgenda(projects: readonly ProjectFollowups[], today: string, yourTurn: YourTurnItem[] = []): Agenda {
@@ -93,10 +95,59 @@ export function buildAgenda(projects: readonly ProjectFollowups[], today: string
     thisWeek: open.filter((item) => item.due > today && item.due <= weekEnd),
     later: open.filter((item) => item.due > weekEnd),
     closed: projects
-      .flatMap(({ name, followups }) => followups.flatMap((item) => closedItems(name, item)))
+      .flatMap((project) => project.followups.flatMap((item) => closedItems(project, item)))
       .filter((item) => item.closed >= since)
       .toSorted((a, b) => b.closed.localeCompare(a.closed)),
     problems: projects.flatMap((project) => project.problems),
+  };
+}
+
+/** What there is for one project. */
+export interface ProjectAgenda {
+  project: string;
+  /** The project's folder. */
+  root: string;
+  /** How many checks are overdue or due today. */
+  dueCount: number;
+  yourTurn: YourTurnItem[];
+  /** Open checks, soonest first. */
+  open: AgendaItem[];
+  closed: ClosedItem[];
+}
+
+/** The same agenda by project. First the ones with a check that's due, then the ones waiting for the user, then by the next check. */
+export function byProject({ today, yourTurn, overdue, dueToday, thisWeek, later, closed }: Agenda): ProjectAgenda[] {
+  const open = [...overdue, ...dueToday, ...thisWeek, ...later];
+  const names = new Map([...closed, ...yourTurn, ...open].map(({ root, project }) => [root, project]));
+  const groups = [...names].map(([root, project]): ProjectAgenda => {
+    const checks = open.filter((item) => item.root === root);
+    return {
+      project,
+      root,
+      dueCount: checks.filter((item) => item.due <= today).length,
+      yourTurn: yourTurn.filter((item) => item.root === root),
+      open: checks,
+      closed: closed.filter((item) => item.root === root),
+    };
+  });
+  const rank = ({ dueCount, yourTurn: turn, open: checks }: ProjectAgenda): number => (dueCount > 0 ? 0 : turn.length > 0 ? 1 : checks.length > 0 ? 2 : 3);
+  const nextDue = ({ open: checks }: ProjectAgenda): string => checks[0]?.due ?? "9999";
+  return groups.toSorted((a, b) => rank(a) - rank(b) || nextDue(a).localeCompare(nextDue(b)) || a.project.localeCompare(b.project));
+}
+
+/** Only the projects whose name has these words in it. */
+export function onlyProject(agenda: Agenda, name: string): Agenda {
+  const wanted = name.toLowerCase();
+  const isWanted = ({ project }: { project: string }): boolean => project.toLowerCase().includes(wanted);
+  const { yourTurn, overdue, dueToday, thisWeek, later, closed } = agenda;
+  return {
+    ...agenda,
+    yourTurn: yourTurn.filter(isWanted),
+    overdue: overdue.filter(isWanted),
+    dueToday: dueToday.filter(isWanted),
+    thisWeek: thisWeek.filter(isWanted),
+    later: later.filter(isWanted),
+    closed: closed.filter(isWanted),
   };
 }
 

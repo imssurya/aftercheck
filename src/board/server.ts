@@ -8,7 +8,7 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { text as readText } from "node:stream/consumers";
 import { z } from "zod";
 import { closeFollowup, InvalidFollowupError, snoozeFollowup } from "../core/actions.js";
-import { buildAgenda, knownProjects, loadProject } from "../core/agenda.js";
+import { buildAgenda, byProject, knownProjects, loadProject } from "../core/agenda.js";
 import type { Agenda, AgendaItem } from "../core/agenda.js";
 import { localDate } from "../core/dates.js";
 import { errorMessage } from "../core/redact.js";
@@ -16,11 +16,13 @@ import { resultSchema } from "../core/schema.js";
 import { FollowupNotFoundError } from "../core/store.js";
 import type { Store } from "../core/store.js";
 import type { LoadedFollowup } from "../core/types.js";
-import type { Env } from "../guard/stop-guard.js";
-import { closeTurnItem, loadYourTurn, postponeTurnItem } from "../core/your-turn.js";
+import { closeTurnItem, loadYourTurn, postponeTurnItem, sourceText } from "../core/your-turn.js";
 import type { YourTurnItem } from "../core/your-turn.js";
+import type { Env } from "../guard/stop-guard.js";
 import { askCommand, resumeCommand } from "./ask.js";
 import type { AskAgent } from "./ask.js";
+import { readView, saveView, viewSchema } from "./view.js";
+import type { View } from "./view.js";
 
 export interface BoardAssets {
   html: string;
@@ -57,6 +59,7 @@ const actSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("drop"), dir: z.string(), id: z.string(), note: z.string().optional() }),
   z.strictObject({ action: z.literal("turn-done"), id: z.string() }),
   z.strictObject({ action: z.literal("turn-later"), id: z.string(), until: z.string() }),
+  z.strictObject({ action: z.literal("view"), view: viewSchema }),
 ]);
 
 type Act = z.output<typeof actSchema>;
@@ -89,6 +92,8 @@ interface BoardItem extends AgendaItem {
 }
 
 interface BoardTurn extends YourTurnItem {
+  /** Where it comes from: "Claude, 2 days ago". */
+  source: string;
   /** The command that reopens the chat it came from. */
   reopen?: string;
 }
@@ -96,6 +101,10 @@ interface BoardTurn extends YourTurnItem {
 export type BoardData = Omit<Agenda, "yourTurn" | "overdue" | "dueToday" | "thisWeek" | "later" | "problems"> & {
   yourTurn: BoardTurn[];
   open: BoardItem[];
+  /** The projects' folders, in the order to list them. */
+  projects: { root: string; project: string }[];
+  /** How the list was last sorted. */
+  view: View;
   /** How many are overdue or due today: the number in the menu bar. */
   dueCount: number;
   /** Files that couldn't be read. */
@@ -114,8 +123,10 @@ async function boardData(options: BoardOptions): Promise<BoardData> {
   const due = [...agenda.overdue, ...agenda.dueToday];
   return {
     today: agenda.today,
-    yourTurn: agenda.yourTurn.map((item) => ({ ...item, reopen: resumeCommand(item, options.env) })),
+    yourTurn: agenda.yourTurn.map((item) => ({ ...item, source: sourceText(item, agenda.today), reopen: resumeCommand(item, options.env) })),
     open: [...due, ...agenda.thisWeek, ...agenda.later].map((item) => ({ ...item, ask: askCommand(item, options.agent.command) })),
+    projects: byProject(agenda).map(({ root, project }) => ({ root, project })),
+    view: await readView(options.env),
     dueCount: due.length,
     closed: agenda.closed,
     invalid: agenda.problems.map((problem) => problem.path),
@@ -137,9 +148,13 @@ function doneMessage({ data }: LoadedFollowup): string {
 }
 
 async function act(input: Act, options: BoardOptions): Promise<string> {
+  if (input.action === "view") {
+    await saveView(options.env, input.view);
+    return "";
+  }
   if (input.action === "turn-done") {
-    await closeTurnItem(input.id, { env: options.env, now: options.now() });
-    return "Done, off your list.";
+    const item = await closeTurnItem(input.id, { env: options.env, now: options.now() });
+    return item.kind === "git" ? "Hidden, until there's more of it." : "Done, off your list.";
   }
   if (input.action === "turn-later") {
     const check = await postponeTurnItem(input.id, input.until, { env: options.env, now: options.now() });

@@ -29,7 +29,7 @@ Usage: aftercheck <command> [options]
   add <title> --due <when> --expect <text>   record a follow-up (see add --help)
   list [--all]                               open follow-ups, soonest first
   due [--within <days>]                      what is due today or overdue
-  next                                       every project in one list: overdue, this week, later, closed
+  next [--by-project]                        every project in one list: your turn, overdue, this week, later
   board                                      the same list as a page in your browser, with buttons
   menubar --install | --uninstall            a macOS menu bar icon: how many are due, and one notification a day
   run [id…]                                  run the checks of due (or given) follow-ups

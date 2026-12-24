@@ -25,7 +25,42 @@ beforeEach(async () => {
   env = { HOME: path.join(base, "home"), CLAUDE_CONFIG_DIR: path.join(base, "claude") };
 });
 
+/** The lines that aren't ids, notes or hints. */
+function headings(text: string): string[] {
+  return text.split("\n").filter((line) => line !== "" && !line.startsWith("  "));
+}
+
 describe("aftercheck next", () => {
+  it("groups by project, or shows only one", async () => {
+    await cli("web", ["init", "--private"]);
+    await add("shop", "Bill", "2027-01-05");
+    await add("web", "Prices", "2026-12-22");
+    await add("web", "Reading", "2026-12-28");
+    const input = JSON.stringify({ session_id: "s1", cwd: path.join(base, "shop"), last_assistant_message: "**Waiting on you:**\n- One.\n- Two.\n- Three.\n- Four.\n- Five.\n- Six." });
+    await cli("shop", ["hook", "stop"], { stdin: input });
+    const grouped = await cli("web", ["next", "--by-project"]);
+    expect(headings(grouped.stdout)).toEqual([
+      "web  1 check due",
+      "Due",
+      "- Prices  (2 days overdue)",
+      "Later",
+      "- Reading  (2026-12-28)",
+      "shop  6 your turn",
+      "Your turn",
+      ...["One.", "Two.", "Three.", "Four.", "Five."].map((text) => `- ${text}  (Claude, today)`),
+      "Later",
+      "- Bill  (2027-01-05)",
+      "Run one from any folder: npx aftercheck run <id>",
+    ]);
+    expect(grouped.stdout).toContain("  1 more: add --all to see them.");
+    expect((await cli("web", ["next", "--by-project", "--all"])).stdout).toContain("- Six.");
+    const only = await cli("web", ["next", "--project", "SHO"]);
+    expect(only.stdout).toContain("- Bill  (shop, 2027-01-05)");
+    expect(only.stdout).not.toContain("web");
+    expect(await cli("web", ["next", "--project", "nope"])).toMatchObject({ code: 2, stderr: expect.stringContaining("There is something for: web, shop") });
+    expect(JSON.parse((await cli("web", ["next", "--by-project", "--json"])).stdout).projects.map((group: { project: string }) => group.project)).toEqual(["web", "shop"]);
+  });
+
   it("lists every project by when it's due, with what was closed", async () => {
     await cli("web", ["init", "--private"]);
     await add("web", "Prices", "2026-12-22");

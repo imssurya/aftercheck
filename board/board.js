@@ -1,6 +1,8 @@
 // The board's page. Titles, notes and paths come from follow-up files, so they are only ever set as text, never as HTML.
 const KEY = "aftercheck-token";
 const REFRESH_MS = 30_000;
+/** How many things that are the user's turn, or results of a project, to show before "Show all". */
+const SHOWN = 3;
 const RESULT_WORDS = { pass: "Passed", fail: "Failed", dropped: "Dropped" };
 
 // The token arrives after the # and moves to this tab's storage, so it doesn't stay in the address or the history.
@@ -14,10 +16,13 @@ const heading = document.getElementById("heading");
 const list = document.getElementById("list");
 const logo = document.getElementById("logo");
 const messageLine = document.getElementById("message");
+const views = document.getElementById("views");
 
 let board;
 /** Which check is open, and which of its forms: { key, form }. */
 let opened;
+/** The lists someone asked to see all of. */
+const unfolded = new Set();
 let messageTimer;
 
 /** make("p", { class: "x" }, "text", child) */
@@ -49,7 +54,7 @@ async function call(path, body) {
   return answer;
 }
 
-const keyOf = (item) => `${item.dir}\n${item.id}`;
+const keyOf = (item) => (item.dir ? `${item.dir}\n${item.id}` : item.id);
 const dayOf = (date) => new Date(`${date}T00:00:00Z`);
 const format = (date, options) => dayOf(date).toLocaleDateString("en-GB", { timeZone: "UTC", ...options });
 const daysUntil = (date) => Math.round((dayOf(date) - dayOf(board.today)) / 86_400_000);
@@ -99,10 +104,10 @@ async function copy(text) {
   }
 }
 
-async function askAgent(item) {
+async function copyCommand(command, does) {
   try {
-    await copy(item.ask);
-    say(`Copied. Paste it in a terminal: it opens ${board.agent} and runs this check.`);
+    await copy(command);
+    say(`Copied. Paste it in a terminal: it ${does}.`);
   } catch (error) {
     say(error.message, true);
   }
@@ -115,7 +120,7 @@ function open(item, form) {
   draw();
   const row = [...list.querySelectorAll(".check")].find((element) => element.dataset.key === key);
   const target = !isSame && form ? row?.querySelector(".form input, .form button") : row?.querySelector(form ? `[data-form="${form}"]` : ".title");
-  (target ?? row?.querySelector(".title"))?.focus();
+  (target ?? row?.querySelector("button"))?.focus();
 }
 
 function noteField(label) {
@@ -147,7 +152,7 @@ function doneForm(item) {
 }
 
 function laterForm(item) {
-  const move = (until) => act({ action: "later", dir: item.dir, id: item.id, until });
+  const move = (until) => act({ ...(item.dir ? { action: "later", dir: item.dir } : { action: "turn-later" }), id: item.id, until });
   const tomorrow = new Date(dayOf(board.today).getTime() + 86_400_000).toISOString().slice(0, 10);
   // Filled in, because Safari shows today's date in an empty field.
   const date = make("input", { type: "date", "aria-label": "Another day", min: tomorrow, value: tomorrow });
@@ -180,20 +185,28 @@ function details(item) {
   return make("dl", { class: "details" }, ...rows.map(([name, text]) => make("div", {}, make("dt", {}, name), make("dd", {}, text))));
 }
 
+function formButton(item, form, label) {
+  const isOpen = opened?.key === keyOf(item) && opened.form === form;
+  return make("button", { class: "button", type: "button", "data-form": form, "aria-expanded": String(isOpen), onclick: () => open(item, form) }, label);
+}
+
+/** "shop, due today", or only "due today" under the project's own heading. */
+function where(item, ...rest) {
+  return make("p", { class: "where" }, board.view === "project" ? "" : `${item.project}, `, ...rest);
+}
+
 function check(item) {
   const isOpen = opened?.key === keyOf(item);
   const isDue = item.due <= board.today;
   const when = isDue && item.due < board.today ? make("strong", {}, whenText(item.due)) : whenText(item.due);
-  const formButton = (form, label) =>
-    make("button", { class: "button", type: "button", "data-form": form, "aria-expanded": String(isOpen && opened.form === form), onclick: () => open(item, form) }, label);
   const row = make("article", { class: "check", "data-key": keyOf(item) },
     make("button", { class: "title", type: "button", "aria-expanded": String(isOpen), onclick: () => open(item, isOpen ? opened.form : undefined) }, item.title),
-    make("p", { class: "where" }, `${item.project}, `, when, item.repeats ? `, ${/^\d/.test(item.repeats) ? "round " : ""}${item.repeats}` : ""));
+    where(item, when, item.repeats ? `, ${/^\d/.test(item.repeats) ? "round " : ""}${item.repeats}` : ""));
   if (isOpen) row.append(details(item));
   if (isDue || isOpen) {
     row.append(make("div", { class: "actions" },
-      item.ask ? make("button", { class: "button main", type: "button", onclick: () => askAgent(item) }, `Ask ${board.agent}`) : undefined,
-      formButton("done", "Done"), formButton("later", "Later"), formButton("drop", "Drop")));
+      item.ask ? make("button", { class: "button main", type: "button", onclick: () => copyCommand(item.ask, `opens ${board.agent} and runs this check`) }, `Ask ${board.agent}`) : undefined,
+      formButton(item, "done", "Done"), formButton(item, "later", "Later"), formButton(item, "drop", "Drop")));
   }
   if (isOpen && opened.form) row.append(FORMS[opened.form](item));
   return row;
@@ -207,36 +220,119 @@ function day(due, items) {
     make("div", {}, ...items.map(check)));
 }
 
+/** Something an agent left for the user, or work that's only on this machine. */
+function turn(item) {
+  const isLater = opened?.key === keyOf(item);
+  const row = make("article", { class: "check", "data-key": keyOf(item) },
+    make("p", { class: "text" }, item.text),
+    where(item, item.source),
+    make("div", { class: "actions" },
+      make("button", { class: "button", type: "button", onclick: () => act({ action: "turn-done", id: item.id }) }, item.kind === "git" ? "Hide" : "Done"),
+      formButton(item, "later", "Later"),
+      item.reopen ? make("button", { class: "button", type: "button", onclick: () => copyCommand(item.reopen, "opens that chat again") }, "Open chat") : undefined));
+  if (isLater) row.append(laterForm(item));
+  return row;
+}
+
+/** The first few of a list, with a button for the rest. */
+function few(name, items, drawItem) {
+  if (items.length <= SHOWN || unfolded.has(name)) return items.map(drawItem);
+  const more = make("button", { class: "button more", type: "button", onclick: () => {
+    unfolded.add(name);
+    draw();
+    list.querySelectorAll(`[data-list="${CSS.escape(name)}"] .check, [data-list="${CSS.escape(name)}"] .closed`)[SHOWN]?.querySelector("button")?.focus();
+  } }, `Show ${items.length - SHOWN} more`);
+  return [...items.slice(0, SHOWN).map(drawItem), more];
+}
+
+function turns(name, items) {
+  if (items.length === 0) return [];
+  return [make("section", { class: "day turns", "data-list": name },
+    make("h3", { class: "date" }, "Your turn"),
+    make("div", {}, ...few(name, items, turn)))];
+}
+
 function closedRow(item) {
   return make("div", { class: "closed" },
     make("span", { class: `stamp ${item.result ?? ""}` }, RESULT_WORDS[item.result] ?? "Done"),
     make("div", {},
       make("p", {}, item.title),
-      make("p", { class: "where" }, `${item.project}, ${format(item.closed, { day: "numeric", month: "short" })}`),
+      where(item, format(item.closed, { day: "numeric", month: "short" })),
       item.note ? make("p", { class: "note", title: item.note }, item.note) : undefined));
 }
 
 function headingText() {
   if (board.dueCount > 0) return `${board.dueCount} ${board.dueCount === 1 ? "check is" : "checks are"} due`;
+  const waiting = board.yourTurn.length;
+  if (waiting > 0) return `No checks due. ${waiting} ${waiting === 1 ? "thing is" : "things are"} your turn`;
   const next = board.open[0];
   return next ? `Nothing due. Next is ${format(next.due, { weekday: "long", day: "numeric", month: "long" })}` : "No checks waiting";
+}
+
+/** Checks as a slip with a stamp for each day. */
+function dayRows(checks) {
+  const byDay = new Map();
+  for (const item of checks) byDay.set(item.due, [...(byDay.get(item.due) ?? []), item]);
+  return [...byDay].map(([due, items]) => day(due, items));
+}
+
+const isLate = (item) => item.due < board.today;
+const isToday = (item) => item.due === board.today;
+const isAhead = (item) => item.due > board.today;
+
+function drawByDay() {
+  const { open: checks, yourTurn, closed } = board;
+  const parts = [
+    ...dayRows(checks.filter(isLate)),
+    make("div", { class: "today" }, `Today, ${format(board.today, { weekday: "short", day: "numeric", month: "short" })}`),
+    ...dayRows(checks.filter(isToday)),
+    ...turns("all", yourTurn),
+    ...dayRows(checks.filter(isAhead)),
+  ];
+  if (closed.length > 0) parts.push(make("h2", {}, "Lately closed"), ...closed.map(closedRow));
+  return parts;
+}
+
+function projectText(checks, yourTurn) {
+  const due = checks.filter((item) => !isAhead(item)).length;
+  const parts = [due > 0 ? `${due} ${due === 1 ? "check" : "checks"} due` : "", yourTurn.length > 0 ? `${yourTurn.length} your turn` : ""].filter(Boolean);
+  if (parts.length > 0) return parts.join(", ");
+  return checks[0] ? `next check ${whenText(checks[0].due)}` : "nothing open";
+}
+
+function drawProject({ root, project }) {
+  const [checks, yourTurn, closed] = [board.open, board.yourTurn, board.closed].map((items) => items.filter((item) => item.root === root));
+  return make("section", { class: "project" },
+    make("h2", {}, project),
+    make("p", { class: "where" }, projectText(checks, yourTurn)),
+    ...dayRows(checks.filter((item) => !isAhead(item))),
+    ...turns(root, yourTurn),
+    ...dayRows(checks.filter(isAhead)),
+    ...(closed.length > 0 ? [make("div", { class: "results", "data-list": `closed ${root}` }, ...few(`closed ${root}`, closed, closedRow))] : []));
+}
+
+async function sortBy(view) {
+  if (board.view === view) return;
+  board.view = view;
+  opened = undefined;
+  draw();
+  try {
+    await call("/api/act", { action: "view", view });
+  } catch (error) {
+    say(error.message, true);
+  }
 }
 
 function draw() {
   heading.textContent = headingText();
   document.title = board.dueCount > 0 ? `${board.dueCount} due, aftercheck` : "aftercheck";
-  const days = new Map();
-  for (const item of board.open) days.set(item.due, [...(days.get(item.due) ?? []), item]);
-  const drawDays = (isWanted) => [...days].filter(([due]) => isWanted(due)).map(([due, items]) => day(due, items));
-  const parts = [
-    ...drawDays((due) => due < board.today),
-    make("div", { class: "today" }, `Today, ${format(board.today, { weekday: "short", day: "numeric", month: "short" })}`),
-    ...drawDays((due) => due >= board.today),
-  ];
+  // With one project there's nothing to sort.
+  views.hidden = board.projects.length < 2;
+  for (const button of views.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.view === board.view));
+  const parts = board.view === "project" ? board.projects.map(drawProject) : drawByDay();
   if (board.open.length === 0) {
     parts.push(make("p", { class: "empty" }, "When your agent says “check this in a few days”, aftercheck records it, and it comes up here on that day. Add one yourself with ", make("code", {}, "npx aftercheck add"), "."));
   }
-  if (board.closed.length > 0) parts.push(make("h2", {}, "Lately closed"), ...board.closed.map(closedRow));
   if (board.invalid.length > 0) parts.push(make("p", { class: "trouble" }, `Couldn't read ${board.invalid.join(", ")}. Run “npx aftercheck validate” in that project to see why.`));
   list.replaceChildren(...parts);
 }
@@ -266,6 +362,7 @@ async function refresh() {
   }
 }
 
+for (const button of views.querySelectorAll("button")) button.addEventListener("click", () => sortBy(button.dataset.view));
 heading.tabIndex = -1;
 // The menu bar app calls this when it opens the panel.
 window.refreshBoard = refresh;
