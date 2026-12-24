@@ -58,6 +58,8 @@ export interface HookSpec {
   timeout: number;
   /** Text that identifies our hook, so a second run doesn't add it again. */
   marker: string;
+  /** What Gemini CLI shows next to the hook's message. Without it, that's the whole command. */
+  name?: string;
 }
 
 /** Adds command hooks to a file in Claude Code's shape (Codex and Gemini CLI share it), skipping events that already have ours. */
@@ -69,7 +71,8 @@ export function mergeHooks(existing: string | undefined, hooks: readonly HookSpe
     const current = allHooks[hook.event];
     const groups: unknown[] = Array.isArray(current) ? [...current] : [];
     if (JSON.stringify(groups).includes(hook.marker)) continue;
-    groups.push({ hooks: [{ type: "command", command: hook.command, timeout: hook.timeout }] });
+    const { name, command, timeout } = hook;
+    groups.push({ hooks: [{ ...(name === undefined ? {} : { name }), type: "command", command, timeout }] });
     allHooks[hook.event] = groups;
     changed = true;
   }

@@ -102,8 +102,9 @@ class Changes {
 
   async addHooks(file: string, agent: AgentSetup, setup: HookSetup, hooks: readonly HookSpec[], guardScript: string): Promise<void> {
     await this.add(guardFile(file), `the follow-up guard (${agent.name})`, (existing) => ({ text: guardScript, changed: existing !== guardScript }));
+    const named = setup.showsName ? hooks.map((hook) => ({ ...hook, name: "aftercheck" })) : hooks;
     await this.add(file, `hooks (${agent.name}): due follow-ups at start, the follow-up guard at stop`, (existing) =>
-      setup.shape === "named" ? mergeNamedHooks(existing, "aftercheck", hooks, file) : mergeHooks(existing, hooks, file),
+      setup.shape === "named" ? mergeNamedHooks(existing, "aftercheck", hooks, file) : mergeHooks(existing, named, file),
     );
   }
 }

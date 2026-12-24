@@ -42,6 +42,8 @@ export interface HookSetup {
   second: 1 | 1000;
   /** events: event names, then groups of hooks (Claude Code's shape). named: our own name, then event names. */
   shape: "events" | "named";
+  /** It shows a hook's name to the person, so ours should have one. */
+  showsName?: true;
   /** Shell that goes to the project root from the folder the agent runs project hooks in. */
   toRoot: string;
 }
@@ -114,7 +116,7 @@ export const AGENTS: readonly AgentSetup[] = [
     markers: [".gemini", "GEMINI.md"],
     instructions: "GEMINI.md",
     mcp: { format: "json", file: ".gemini/settings.json", key: "mcpServers" },
-    hooks: { file: ".gemini/settings.json", stop: "AfterAgent", second: 1000, shape: "events", toRoot: 'cd "$GEMINI_PROJECT_DIR"' },
+    hooks: { file: ".gemini/settings.json", stop: "AfterAgent", second: 1000, shape: "events", showsName: true, toRoot: 'cd "$GEMINI_PROJECT_DIR"' },
     user: {
       folder: (env) => inHome(env.GEMINI_CLI_HOME ?? homeOf(env), ".gemini"),
       hooks: "settings.json",

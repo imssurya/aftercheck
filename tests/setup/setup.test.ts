@@ -99,6 +99,8 @@ describe("planSetup", () => {
     expect(files).toEqual(expect.arrayContaining([guard, file]));
     const start = expect.objectContaining({ type: "command", timeout: 30 * second, command: expect.stringContaining(`npx --yes aftercheck@0 hook session-start --format ${agent}`) });
     const end = expect.objectContaining({ type: "command", timeout: 10 * second, command: expect.stringContaining(`node ${guard} --format ${agent}`) });
+    // Gemini CLI shows the whole command to the person when a hook has no name.
+    expect(JSON.stringify(await json(repo, file)).split('"name":"aftercheck"')).toHaveLength(agent === "gemini" ? 3 : 1);
     // Antigravity names each set of hooks, and lists them without groups.
     const expected =
       agent === "antigravity"
