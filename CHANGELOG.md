@@ -5,6 +5,16 @@
 - **Private follow-ups, for every folder.** `aftercheck init --private` sets up `~/.aftercheck`: follow-ups for folders that
   aren't git repos, or whose repo shouldn't have them, kept only on your machine. A repo with its own `.aftercheck/` works
   as before. `aftercheck move --private` and `--repo` move a project's follow-ups in and out.
+- **`aftercheck next`: every project in one list**, by when it's due, with what was closed lately. In MCP: `list_due` with
+  `all_projects`.
+- **Repeating follow-ups.** `repeat: 7d` (or `2w`, `1mo`) with an optional `times: 3`. Closing a round saves its result and
+  readings to `history` and moves the date on. Each round gets its own GitHub issue.
+- **Results.** Closed follow-ups keep `pass`, `fail` or `dropped`. The pass rule sets it when an agent check was recorded.
+  `aftercheck drop <id>` closes one nobody needs any more.
+- **`follows: <id>`** links a follow-up to the one before it, and `run` shows how that one turned out.
+- **`run:` on agent checks** names the script that prints the numbers. aftercheck shows it to the agent and never runs it.
+- **`scan --pick`** goes through the forgotten checks one by one and records the ones you choose.
+- Files that use the new fields need 0.5.0 or later: older versions report them as invalid.
 - **Worktrees see their main checkout's follow-ups.**
 - **Due in another project?** With the private store, session start also names the other projects with something due, once a
   day. `run`, `done`, `snooze` and `record` find a follow-up by its id from any folder.

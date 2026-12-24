@@ -1,4 +1,4 @@
-import type { CheckReport, CheckStatus, FollowupReport } from "./types.js";
+import type { CheckReport, CheckStatus, EarlierResult, FollowupReport } from "./types.js";
 
 const CHECK_STATUSES: readonly CheckStatus[] = ["pass", "fail", "pending", "error"];
 
@@ -16,9 +16,14 @@ export const STATUS_ICON: Readonly<Record<CheckStatus, string>> = {
   error: "⚠️",
 };
 
-/** Hidden markers let a notifier find its own issue again. */
-export function idMarker(id: string): string {
-  return `<!-- aftercheck:id=${id} -->`;
+/** Hidden markers let a notifier find its own issue again. Each round of a repeating follow-up has its own. */
+export function idMarker(id: string, round = 1): string {
+  return `<!-- aftercheck:id=${id}${round > 1 ? `#${round}` : ""} -->`;
+}
+
+/** "2026-12-18 pass: conversion held at 45%" */
+function earlierLine({ due, result, note }: EarlierResult): string {
+  return `${due} ${result ?? "no result"}${note ? `: ${note}` : ""}`;
 }
 
 export function statusMarker(status: CheckStatus): string {
@@ -66,9 +71,10 @@ export function headline(report: FollowupReport): string {
 /** The Markdown report: printed by `aftercheck report` and used as the GitHub issue body. */
 export function renderMarkdown(report: FollowupReport, options: { cli?: string } = {}): string {
   const cli = options.cli ?? "npx aftercheck";
-  const lines: string[] = [idMarker(report.id), statusMarker(report.status), `## ${headline(report)}`, ""];
+  const lines: string[] = [idMarker(report.id, report.round?.number), statusMarker(report.status), `## ${headline(report)}`, ""];
   const who = report.owner ? `${report.owner}, this` : "This";
-  lines.push(`${who} follow-up was due on **${report.due}**.`, "");
+  const round = report.round ? ` It repeats (${report.round.text}).` : "";
+  lines.push(`${who} follow-up was due on **${report.due}**.${round}`, "");
   const change = changeLine(report);
   if (change) lines.push(`**Change:** ${change}  `);
   lines.push(`**Expected:** ${report.expect}`, "");
@@ -79,6 +85,7 @@ export function renderMarkdown(report: FollowupReport, options: { cli?: string }
     lines.push("| Check | Result | Numbers | Pass rule |", "|---|---|---|---|", ...report.checks.map(checkRow));
     lines.push(...report.checks.flatMap(checkDetails));
   }
+  if (report.earlier) lines.push("", "**Earlier:**", ...report.earlier.map((item) => `- ${earlierLine(item)}`));
   lines.push(
     "",
     `_Checked ${report.ranAt.slice(0, 16).replace("T", " ")} UTC from \`${report.path.split(/[\\/]/).slice(-2).join("/")}\`._`,
@@ -93,7 +100,8 @@ export function renderMarkdown(report: FollowupReport, options: { cli?: string }
 
 /** A compact plain-text report for terminals and MCP replies. */
 export function renderText(report: FollowupReport): string {
-  const lines = [`${headline(report)}  [${report.id}]`, `  due ${report.due} · expected: ${report.expect}`];
+  const lines = [`${headline(report)}  [${report.id}]`, `  due ${report.due}${report.round ? ` (${report.round.text})` : ""} · expected: ${report.expect}`];
+  for (const item of report.earlier ?? []) lines.push(`  earlier: ${earlierLine(item)}`);
   for (const check of report.checks) {
     lines.push(`  ${STATUS_ICON[check.status]} ${check.label}: ${check.summary}`);
     if (check.expression) lines.push(`     pass rule: ${check.expression}`);

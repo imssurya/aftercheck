@@ -22,6 +22,8 @@ export interface DeferredCheck {
   confidence: "likely" | "maybe";
   session: string;
   project: string;
+  /** The folder the session ran in. */
+  cwd: string;
 }
 
 export interface ScanResult {
@@ -190,6 +192,7 @@ export async function scan(options: ScanOptions): Promise<ScanResult> {
         confidence: due !== undefined || turn.shipped || isStrongDeferral(sentence) ? "likely" : "maybe",
         session: path.basename(file, ".jsonl"),
         project: path.basename(cwd),
+        cwd,
       });
     }
   }

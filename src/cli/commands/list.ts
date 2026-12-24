@@ -1,6 +1,8 @@
 import { dueFollowups } from "../../core/actions.js";
 import { whenText } from "../../core/dates.js";
+import { repeatText } from "../../core/repeat.js";
 import { followupState } from "../../core/runner.js";
+import type { FollowupResult } from "../../core/schema.js";
 import type { FileProblem } from "../../core/store.js";
 import type { FollowupState, LoadedFollowup } from "../../core/types.js";
 import { parseCommandArgs } from "../args.js";
@@ -18,6 +20,9 @@ export interface FollowupSummary {
   if_pass?: string;
   if_fail?: string;
   checks: string[];
+  /** "2 of 3" or "every 1mo". */
+  repeats?: string;
+  result?: FollowupResult;
 }
 
 export function summarize(followup: LoadedFollowup, today: string): FollowupSummary {
@@ -32,6 +37,8 @@ export function summarize(followup: LoadedFollowup, today: string): FollowupSumm
     if_pass: followup.data.if_pass,
     if_fail: followup.data.if_fail,
     checks: followup.data.checks.map((check) => check.source),
+    repeats: repeatText(followup.data),
+    result: followup.data.result,
   };
 }
 
@@ -48,7 +55,8 @@ function printRow(context: CommandContext, item: FollowupSummary): void {
   const state = context.style(item.state.padEnd(8), STATE_STYLE[item.state]);
   const checks = item.checks.length > 0 ? context.style(` [${item.checks.join(", ")}]`, "dim") : "";
   context.out(`${state} ${item.due}  ${item.id}`);
-  context.out(`         ${item.title}${checks}`);
+  const facts = [item.repeats, item.result].filter(Boolean).join(", ");
+  context.out(`         ${item.title}${facts ? ` (${facts})` : ""}${checks}`);
 }
 
 export async function listCommand(args: string[], io: CliIo): Promise<number> {

@@ -8,10 +8,11 @@ import { hookCommand } from "./commands/hook.js";
 import { initCommand } from "./commands/init.js";
 import { dueCommand, listCommand } from "./commands/list.js";
 import { moveCommand } from "./commands/move.js";
+import { nextCommand } from "./commands/next.js";
 import { recordCommand } from "./commands/record.js";
 import { reportCommand, runCommand } from "./commands/run.js";
 import { scanCommand } from "./commands/scan.js";
-import { doneCommand, snoozeCommand } from "./commands/update.js";
+import { doneCommand, dropCommand, snoozeCommand } from "./commands/update.js";
 import { sourcesCommand, validateCommand } from "./commands/validate.js";
 import { packageVersion, UsageError } from "./context.js";
 import type { CliIo } from "./context.js";
@@ -22,14 +23,16 @@ export const HELP = `aftercheck: follow-ups on shipped changes, kept in the repo
 
 Usage: aftercheck <command> [options]
 
-  scan [--all-projects]                      checks your agent put off in past sessions and never recorded
+  scan [--all-projects] [--pick]             checks your agent put off and never recorded; --pick records them
   add <title> --due <when> --expect <text>   record a follow-up (see add --help)
   list [--all]                               open follow-ups, soonest first
   due [--within <days>]                      what is due today or overdue
+  next                                       every project in one list: overdue, this week, later, closed
   run [id…]                                  run the checks of due (or given) follow-ups
   report [id…] [--notify]                    Markdown report; --notify opens/updates GitHub issues
   record <id> --value <name>=<n> --evidence <text>  save an agent check's reading
   done <id> [--note <text>] [--item <n>]     close a follow-up, or tick checklist items
+  drop <id> [--note <text>]                  close one nobody needs any more; stops a repeating one
   snooze <id> <when>                         move the due date (3d, 1w, 2026-12-20)
   validate                                   check every file against the schema
   sources                                    check sources and notifiers, with examples
@@ -59,11 +62,13 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   list: listCommand,
   ls: listCommand,
   due: dueCommand,
+  next: nextCommand,
   run: runCommand,
   report: reportCommand,
   record: recordCommand,
   done: doneCommand,
   close: doneCommand,
+  drop: dropCommand,
   snooze: snoozeCommand,
   validate: validateCommand,
   sources: sourcesCommand,

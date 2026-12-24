@@ -91,6 +91,12 @@ export async function storeWith(store: Store, ref: string, env: Env): Promise<St
   }
 }
 
+/** The full id of a follow-up in this project, or in the only other project that has it. */
+export async function fullId(store: Store, ref: string, env: Env): Promise<string> {
+  const { followups } = await loadFollowups(await storeWith(store, ref, env));
+  return findFollowup(followups, ref).id;
+}
+
 /** Turns the private store on. */
 export async function createPrivateStore(env: Env): Promise<{ home: string; created: boolean }> {
   const home = privateHome(env);

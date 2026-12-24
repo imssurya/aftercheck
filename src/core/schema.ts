@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { checkSchema } from "../sources/index.js";
-import { isValidDate } from "./dates.js";
+import { readingSchema } from "../sources/agent.js";
+import { isInterval, isValidDate } from "./dates.js";
 
 export const dateSchema = z
   .string()
@@ -29,10 +30,35 @@ export const changeSchema = z
   })
   .describe("The change this follow-up checks on.");
 
+/** How it turned out. pass and fail come from the pass rule or a person; dropped means nobody needs it any more. */
+export const resultSchema = z.enum(["pass", "fail", "dropped"]);
+
+export type FollowupResult = z.output<typeof resultSchema>;
+
+const roundSchema = z
+  .strictObject({
+    due: dateSchema.describe("When this round was due."),
+    closed: dateSchema.describe("When it was closed."),
+    result: resultSchema.optional(),
+    note: z.string().optional(),
+    readings: z
+      .array(readingSchema.extend({ check: z.number().int().positive().describe("The check's number, starting at 1.") }))
+      .optional()
+      .describe("What agent checks recorded in this round."),
+  })
+  .describe("A finished round of a repeating follow-up.");
+
+export const repeatSchema = z
+  .string()
+  .refine(isInterval, { message: "Use days, weeks or months, like 7d, 2w or 1mo" })
+  .meta({ pattern: "^[1-9]\\d*\\s*(d|w|mo)$", examples: ["7d", "2w", "1mo"] });
+
 export const followupSchema = z
   .strictObject({
     title: z.string().min(1).describe("What to check, as a short sentence."),
     due: dateSchema.describe("The day the follow-up falls due (YYYY-MM-DD)."),
+    repeat: repeatSchema.optional().describe("Do it again this often: 7d, 2w, 1mo. Closing a round saves its result to history and moves due on."),
+    times: z.number().int().min(2).optional().describe("How many rounds in all, e.g. 3 readings. Default: until it's dropped."),
     expect: z
       .string()
       .min(1)
@@ -41,6 +67,7 @@ export const followupSchema = z
     if_fail: z.string().min(1).optional().describe("What to do when it fails, e.g. \"turn the flag off and tell @octocat\". Shown, never run."),
     owner: z.string().min(1).optional().describe('Who to tell, e.g. "@octocat". Mentioned in the GitHub issue.'),
     change: changeSchema.optional(),
+    follows: z.string().min(1).optional().describe("The id of the follow-up before this one, e.g. week 1 of the same change."),
     checks: z
       .array(checkSchema)
       .default([])
@@ -52,7 +79,13 @@ export const followupSchema = z
     status: z.enum(["open", "done"]).default("open").describe("open until someone runs `aftercheck done`."),
     created: dateSchema.optional().describe("When the follow-up was written. Default: the date in the file name."),
     closed: dateSchema.optional().describe("Set by `aftercheck done`."),
+    result: resultSchema.optional().describe("How it turned out, set by `aftercheck done` or `aftercheck drop`."),
     note: z.string().optional().describe("The outcome, set by `aftercheck done --note`."),
+    history: z.array(roundSchema).default([]).describe("Finished rounds of a repeating follow-up, oldest first."),
+  })
+  .refine((followup) => followup.times === undefined || followup.repeat !== undefined, {
+    path: ["times"],
+    message: "Set repeat too, e.g. repeat: 7d",
   })
   .describe("An aftercheck follow-up: a check on a shipped change, due on a date.");
 

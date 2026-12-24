@@ -3,14 +3,16 @@ import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { addFollowup } from "../../core/actions.js";
 import type { AddInput } from "../../core/actions.js";
-import { rememberRepo } from "../../core/projects.js";
+import { fullId, rememberRepo } from "../../core/projects.js";
 import { parseCommandArgs } from "../args.js";
 import { createContext, relativePath, UsageError } from "../context.js";
 import type { CliIo } from "../context.js";
 
 export const ADD_USAGE = `aftercheck add <title> --due <when> --expect <text> [options]
 
-  --due <when>         YYYY-MM-DD, today, tomorrow, or from today: 5d, 2w
+  --due <when>         YYYY-MM-DD, today, tomorrow, or from today: 5d, 2w, 1mo
+  --repeat <interval>  Do it again: 7d, 2w, 1mo       --times <n>   how many rounds in all
+  --follows <id>       The follow-up before this one, e.g. week 1 of the same change
   --expect <text>      What should be true if the change worked
   --if-pass <text>     What to do if it passes, decided now   --if-fail <text>
   --owner <@handle>    Who to tell
@@ -46,6 +48,9 @@ function stringList(value: unknown): string[] | undefined {
 export async function addCommand(args: string[], io: CliIo): Promise<number> {
   const { values, positionals } = parseCommandArgs(args, {
     due: { type: "string" },
+    repeat: { type: "string" },
+    times: { type: "string" },
+    follows: { type: "string" },
     expect: { type: "string" },
     "if-pass": { type: "string" },
     "if-fail": { type: "string" },
@@ -86,10 +91,16 @@ export async function addCommand(args: string[], io: CliIo): Promise<number> {
   if (!due) throw new UsageError("Say when it's due: --due 2026-12-11 or --due 5d");
   if (!expect) throw new UsageError('Say what should be true: --expect "sign-ups stay at 18% or better"');
 
+  const times = values.times ?? stringOf(base.times);
+  if (times !== undefined && !/^\d+$/.test(times)) throw new UsageError("--times takes a whole number, e.g. --times 3");
+  const follows = values.follows ?? stringOf(base.follows);
   const baseChecks = Array.isArray(base.checks) ? base.checks : [];
   const input: AddInput = {
     title,
     due,
+    repeat: values.repeat ?? stringOf(base.repeat),
+    times: times === undefined ? undefined : Number(times),
+    follows: follows === undefined ? undefined : await fullId(context.store, follows, io.env),
     expect,
     if_pass: values["if-pass"] ?? stringOf(base.if_pass),
     if_fail: values["if-fail"] ?? stringOf(base.if_fail),

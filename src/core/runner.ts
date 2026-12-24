@@ -4,6 +4,7 @@ import type { CheckWindows, Source, SourceContext } from "../sources/source.js";
 import { endOfDay, localDate, MS, parseDuration, parseInstant } from "./dates.js";
 import { evaluatePass } from "./expression.js";
 import { errorMessage } from "./redact.js";
+import { earlierResults, repeatText, roundOf } from "./repeat.js";
 import type { Followup } from "./schema.js";
 import { dateFromId } from "./store.js";
 import type { CheckReport, CheckStatus, FollowupReport, FollowupState, LoadedFollowup } from "./types.js";
@@ -12,6 +13,8 @@ export interface RunOptions {
   fetch: typeof fetch;
   env: Readonly<Record<string, string | undefined>>;
   now: Date;
+  /** Other follow-ups, to show the result of the one this `follows`. */
+  others?: readonly LoadedFollowup[];
 }
 
 /** fail beats error beats pending beats pass. No checks at all is pending (a plain reminder). */
@@ -39,7 +42,11 @@ export function computeWindows(
   check: { window?: string; baseline?: string },
   now: Date,
 ): CheckWindows {
-  const anchor = anchorOf(followup, id);
+  const shipped = anchorOf(followup, id);
+  const last = followup.history.at(-1);
+  // A round starts where the one before it ended, and still compares with the time before the change.
+  const roundStart = last ? parseInstant(last.closed < last.due ? last.closed : last.due) : shipped;
+  const anchor = roundStart > shipped ? roundStart : shipped;
   let plannedEnd = check.window ? anchor.getTime() + parseDuration(check.window) : endOfDay(followup.due).getTime();
   if (plannedEnd <= anchor.getTime()) plannedEnd = anchor.getTime() + MS.day;
   const to = Math.max(anchor.getTime(), Math.min(plannedEnd, now.getTime()));
@@ -47,7 +54,7 @@ export function computeWindows(
   return {
     anchor,
     after: { from: anchor, to: new Date(to) },
-    baseline: { from: new Date(anchor.getTime() - baselineLength), to: anchor },
+    baseline: { from: new Date(shipped.getTime() - baselineLength), to: shipped },
     plannedEnd: new Date(plannedEnd),
     isComplete: now.getTime() >= plannedEnd,
   };
@@ -104,7 +111,8 @@ export async function runCheck(
   const windows = computeWindows(loaded.data, loaded.id, judged ?? {}, options.now);
   const base = { source: source.name, label, values: {}, details: [], links: [] };
   if (judged && options.now.getTime() <= windows.anchor.getTime()) {
-    return { ...base, status: "pending", summary: `Waits until the change ships (${windows.anchor.toISOString()})` };
+    const what = loaded.data.history.length > 0 ? "this round starts" : "the change ships";
+    return { ...base, status: "pending", summary: `Waits until ${what} (${windows.anchor.toISOString()})` };
   }
   const env = pickEnv(source, options.env);
   const secrets = source.env
@@ -152,6 +160,8 @@ export async function runFollowup(loaded: LoadedFollowup, options: RunOptions): 
     checks.push(await runCheck(loaded, check, options));
   }
   const status = overallStatus(checks.map((check) => check.status));
+  const repeats = repeatText(loaded.data);
+  const earlier = earlierResults(loaded, options.others ?? []);
   return {
     id: loaded.id,
     path: loaded.path,
@@ -165,5 +175,24 @@ export async function runFollowup(loaded: LoadedFollowup, options: RunOptions): 
     next: status === "pass" ? loaded.data.if_pass : status === "fail" ? loaded.data.if_fail : undefined,
     ranAt: options.now.toISOString(),
     checks,
+    ...(repeats === undefined ? {} : { round: { number: roundOf(loaded.data), text: repeats } }),
+    ...(earlier.length === 0 ? {} : { earlier }),
   };
+}
+
+const LOCAL_CHECKS = new Set(["agent", "manual"]);
+
+function offline(): Promise<Response> {
+  return Promise.reject(new Error("No network here"));
+}
+
+/**
+ * The result the pass rules give, from what's already recorded. Undefined without a measured check, while something is
+ * missing, or when a check would have to be fetched. A ticked checklist alone isn't a pass: only a person knows.
+ */
+export async function recordedResult(loaded: LoadedFollowup, now: Date): Promise<"pass" | "fail" | undefined> {
+  const { checks } = loaded.data;
+  if (!checks.some((check) => check.source === "agent") || !checks.every((check) => LOCAL_CHECKS.has(check.source))) return undefined;
+  const { status } = await runFollowup(loaded, { fetch: offline, env: {}, now });
+  return status === "pass" || status === "fail" ? status : undefined;
 }

@@ -17,11 +17,11 @@ export interface TimeRange {
 
 /** The time ranges a metric check compares, worked out by the runner. */
 export interface CheckWindows {
-  /** When the change went live (`change.shipped`, else the follow-up's creation date). */
+  /** When the change went live (`change.shipped`, else the follow-up's creation date), or when this round of a repeating one began. */
   anchor: Date;
   /** From the anchor to the end of `window` (or the due date), cut off at "now". */
   after: TimeRange;
-  /** The same length again, just before the anchor (or `baseline` long). */
+  /** The same length again (or `baseline` long), just before the change. Every round compares with it. */
   baseline: TimeRange;
   /** When the after-window ends as planned (it may still be in the future). */
   plannedEnd: Date;

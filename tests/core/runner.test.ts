@@ -13,6 +13,7 @@ function followup(overrides: Partial<Followup> = {}): Followup {
     notify: [],
     status: "open",
     created: "2026-12-04",
+    history: [],
     ...overrides,
   };
 }

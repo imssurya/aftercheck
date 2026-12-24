@@ -15,6 +15,22 @@
       "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
       "description": "The day the follow-up falls due (YYYY-MM-DD)."
     },
+    "repeat": {
+      "description": "Do it again this often: 7d, 2w, 1mo. Closing a round saves its result to history and moves due on.",
+      "type": "string",
+      "pattern": "^[1-9]\\d*\\s*(d|w|mo)$",
+      "examples": [
+        "7d",
+        "2w",
+        "1mo"
+      ]
+    },
+    "times": {
+      "description": "How many rounds in all, e.g. 3 readings. Default: until it's dropped.",
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 9007199254740991
+    },
     "expect": {
       "type": "string",
       "minLength": 1,
@@ -79,6 +95,11 @@
       "additionalProperties": false,
       "description": "The change this follow-up checks on."
     },
+    "follows": {
+      "description": "The id of the follow-up before this one, e.g. week 1 of the same change.",
+      "type": "string",
+      "minLength": 1
+    },
     "checks": {
       "default": [],
       "description": "Metric checks and checklists. Each has a source: manual, posthog, sentry, …",
@@ -101,6 +122,11 @@
                 "type": "string",
                 "minLength": 1,
                 "description": "What to measure and where, for an agent that hasn't seen this session: the tool or page, the filters, and what each value in `pass` means."
+              },
+              "run": {
+                "description": "The command that prints the numbers, e.g. ./measure.sh. Shown to the agent, which runs it under the user's normal permissions; aftercheck never runs it.",
+                "type": "string",
+                "minLength": 1
               },
               "window": {
                 "description": "How long after the change to measure, e.g. 5d. Default: from the change to the due date.",
@@ -554,9 +580,100 @@
       "format": "date",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
     },
+    "result": {
+      "description": "How it turned out, set by `aftercheck done` or `aftercheck drop`.",
+      "type": "string",
+      "enum": [
+        "pass",
+        "fail",
+        "dropped"
+      ]
+    },
     "note": {
       "description": "The outcome, set by `aftercheck done --note`.",
       "type": "string"
+    },
+    "history": {
+      "default": [],
+      "description": "Finished rounds of a repeating follow-up, oldest first.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "due": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "When this round was due."
+          },
+          "closed": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "When it was closed."
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail",
+              "dropped"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "readings": {
+            "description": "What agent checks recorded in this round.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                  "description": "When it was measured."
+                },
+                "values": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "number"
+                  },
+                  "description": "The numbers the pass rule reads."
+                },
+                "evidence": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Where the numbers come from, so someone can check them."
+                },
+                "check": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "The check's number, starting at 1."
+                }
+              },
+              "required": [
+                "at",
+                "values",
+                "evidence",
+                "check"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "due",
+          "closed"
+        ],
+        "additionalProperties": false,
+        "description": "A finished round of a repeating follow-up."
+      }
     }
   },
   "required": [

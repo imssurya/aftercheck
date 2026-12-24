@@ -1,20 +1,62 @@
 import { checklistItems, closeFollowup, snoozeFollowup, tickItems } from "../../core/actions.js";
 import { storeWith } from "../../core/projects.js";
+import { resultSchema } from "../../core/schema.js";
+import type { FollowupResult } from "../../core/schema.js";
+import type { Store } from "../../core/store.js";
+import type { LoadedFollowup } from "../../core/types.js";
 import { parseCommandArgs } from "../args.js";
 import { createContext, savedHint, UsageError } from "../context.js";
-import type { CliIo } from "../context.js";
+import type { CliIo, CommandContext } from "../context.js";
+
+/** Says what closing did: the round that was saved, or the follow-up that's now done. */
+function printClosed(context: CommandContext, store: Store, closed: LoadedFollowup, note: string | undefined): void {
+  const { data } = closed;
+  const round = data.status === "open" ? data.history.at(-1) : undefined;
+  const result = round ? round.result : data.result;
+  const outcome = [result, note].filter(Boolean).join(", ");
+  const what = round ? `Saved round ${data.history.length}${data.times ? ` of ${data.times}` : ""} of` : result === "dropped" ? "Dropped" : "Closed";
+  context.out(`${context.style(what, "green")} ${closed.id}${outcome && result !== "dropped" ? `: ${outcome}` : note ? `: ${note}` : ""}`);
+  if (round) context.out(`Next: ${data.due}. To stop repeating it: ${context.cli} drop ${closed.id}`);
+  context.out(context.style(savedHint(context, store, closed.path, " so everyone sees it's done"), "dim"));
+}
+
+function parseResult(text: string | undefined): FollowupResult | undefined {
+  if (text === undefined) return undefined;
+  const parsed = resultSchema.safeParse(text);
+  if (!parsed.success) throw new UsageError("--result takes pass, fail or dropped");
+  return parsed.data;
+}
+
+export async function dropCommand(args: string[], io: CliIo): Promise<number> {
+  const { values, positionals } = parseCommandArgs(args, { note: { type: "string" } });
+  if (values.help) {
+    io.stdout('aftercheck drop <id> [--note "why"]\n\n  Closes a follow-up nobody needs any more (result: dropped). A repeating one stops.\n');
+    return 0;
+  }
+  const [ref] = positionals;
+  if (!ref || positionals.length > 1) throw new UsageError('Usage: aftercheck drop <id> [--note "…"]');
+  const context = await createContext(io, values);
+  const store = await storeWith(context.store, ref, io.env);
+  const dropped = await closeFollowup(store, ref, { today: context.today, note: values.note, result: "dropped" });
+  if (context.json) context.printJson({ id: dropped.id, path: dropped.path, followup: dropped.data });
+  else printClosed(context, store, dropped, values.note);
+  return 0;
+}
 
 export async function doneCommand(args: string[], io: CliIo): Promise<number> {
   const { values, positionals } = parseCommandArgs(args, {
     note: { type: "string" },
+    result: { type: "string" },
     item: { type: "string", multiple: true },
   });
   if (values.help) {
     io.stdout(
       [
-        'aftercheck done <id> [--note "what happened"]',
+        'aftercheck done <id> [--result pass|fail|dropped] [--note "what happened"]',
         "aftercheck done <id> --item <n> [--item <n>…]",
         "",
+        "  The result comes from the pass rule when an agent check was recorded; --result sets it otherwise.",
+        "  A repeating follow-up saves this round and moves to its next date.",
         "  Closes a follow-up (status: done), or with --item ticks checklist items (numbered as `run` shows them).",
         "",
       ].join("\n"),
@@ -43,13 +85,12 @@ export async function doneCommand(args: string[], io: CliIo): Promise<number> {
     return 0;
   }
 
-  const closed = await closeFollowup(store, ref, { today: context.today, note: values.note });
+  const closed = await closeFollowup(store, ref, { today: context.today, note: values.note, result: parseResult(values.result) });
   if (context.json) {
     context.printJson({ id: closed.id, path: closed.path, followup: closed.data });
     return 0;
   }
-  context.out(`${context.style("Closed", "green")} ${closed.id}${values.note ? `: ${values.note}` : ""}`);
-  context.out(context.style(savedHint(context, store, closed.path, " so everyone sees it's done"), "dim"));
+  printClosed(context, store, closed, values.note);
   return 0;
 }
 

@@ -5,7 +5,8 @@ description: Record a follow-up when a change's effect can only be checked later
 
 # Follow-ups with aftercheck
 
-A follow-up is a YAML file in `.aftercheck/`, committed with the change. It says what should happen, when to look, how
+A follow-up is a YAML file in the repo's `.aftercheck/`, committed with the change, or in the user's private store
+(`~/.aftercheck`, nothing to commit). The tools pick the right place and say which it was. It says what should happen, when to look, how
 to measure it, and what to do next.
 
 ## Record one
@@ -24,9 +25,12 @@ When you ship something whose effect shows later, call the `add_followup` tool (
      value means. `pass` names the values: `after >= baseline * 0.9`, `resizes_per_day < 50`.
   2. `source: http` for a public page or JSON API: `contains`, `not_contains`, or `json` with `pass: value < 5000`.
   3. `posthog`, `sentry` or `github` when their keys are set up. `npx aftercheck sources` shows an example of each.
+     When a script prints the numbers, put it in `run` (`./measure.sh`).
+- `repeat` (`7d`, `1mo`) and `times`: for "three weekly readings" or "every month". One repeating follow-up, not three.
+- `follows`: the id of the one before it, when this is the next look at the same change.
 - `checklist`: only for what a person has to judge.
 
-Then tell the user what you recorded, and commit the file with the change.
+Then tell the user what you recorded. If the answer says there's a file to commit, commit it with the change.
 
 If the follow-up guard stops your turn ("You told the user to check something later…"), record that follow-up with
 `add_followup` and tell the user in one line, or say briefly why it isn't needed.
@@ -36,10 +40,14 @@ If the follow-up guard stops your turn ("You told the user to check something la
 The session start lists them. Mention them briefly. If the user wants them checked:
 
 1. Call `run_check` with the id. Agent checks answer with what to measure, the dates and the values needed.
-2. Measure each one with your tools. Ask first if it touches production or needs the user's accounts.
+2. Measure each one with your tools. If it names a command, read what it does, then run it under the user's normal
+   permissions; aftercheck never runs it. Ask first if it touches production or needs the user's accounts.
 3. Save it with `record_result`: the numbers you read, good or bad, and the evidence. If you can't get a number, say
    so; never record a guess. aftercheck applies the pass rule.
 4. Report the numbers, pass or fail, and the `if_pass` or `if_fail` step. Ask before acting on it.
 
-Close one with `close_followup` and a note only when the user agrees it is settled, then commit the file. To push one
-back: `npx aftercheck snooze <id> 3d`.
+Close one with `close_followup` and a note only when the user agrees it is settled. The pass rule gives the result; set
+`result` yourself only when there was nothing to measure, and `dropped` when nobody needs the check any more. A repeating
+one saves this round and moves to its next date. To push one back: `npx aftercheck snooze <id> 3d`.
+
+"What's due in all my projects?": call `list_due` with `all_projects`.

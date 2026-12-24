@@ -35,6 +35,24 @@ export function daysBetween(from: string, to: string): number {
   return Math.round((b - a) / DAY_MS);
 }
 
+const INTERVAL_PATTERN = /^([1-9]\d*)\s*(d|w|mo)$/;
+
+export function isInterval(text: string): boolean {
+  return INTERVAL_PATTERN.test(text.trim());
+}
+
+/** Adds `7d`, `2w` or `1mo` to a date, `count` times over. The 31st plus a month is the month's last day. */
+export function addInterval(date: string, interval: string, count = 1): string {
+  const match = INTERVAL_PATTERN.exec(interval.trim());
+  if (!match) throw new Error(`"${interval}" is not an interval. Use days, weeks or months, like 7d, 2w or 1mo.`);
+  const amount = Number(match[1]) * count;
+  if (match[2] !== "mo") return addDays(date, match[2] === "w" ? amount * 7 : amount);
+  const start = new Date(`${date}T00:00:00Z`);
+  const lastDay = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + amount + 1, 0));
+  lastDay.setUTCDate(Math.min(start.getUTCDate(), lastDay.getUTCDate()));
+  return lastDay.toISOString().slice(0, 10);
+}
+
 export function isDuration(text: string): boolean {
   return DURATION_PATTERN.test(text.trim());
 }
@@ -60,15 +78,16 @@ export function formatDuration(ms: number): string {
 
 /**
  * Turns user input into a calendar date: `YYYY-MM-DD`, `today`, `tomorrow`,
- * or a duration from today (`5d`, `2w`; hours round up to whole days).
+ * or a duration from today (`5d`, `2w`, `1mo`; hours round up to whole days).
  */
 export function resolveDate(input: string, today: string): string {
   const text = input.trim().toLowerCase();
   if (text === "today") return today;
   if (text === "tomorrow") return addDays(today, 1);
   if (isValidDate(text)) return text;
+  if (isInterval(text)) return addInterval(today, text);
   if (isDuration(text)) return addDays(today, Math.ceil(parseDuration(text) / DAY_MS));
-  throw new Error(`"${input}" is not a date. Use YYYY-MM-DD, today, tomorrow, or a duration like 5d or 2w.`);
+  throw new Error(`"${input}" is not a date. Use YYYY-MM-DD, today, tomorrow, or a duration like 5d, 2w or 1mo.`);
 }
 
 /** "due today", "2 days overdue", "due in 3 days"… */

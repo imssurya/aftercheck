@@ -197,7 +197,10 @@ export function slugify(title: string): string {
   return words.join("-").slice(0, 48).replace(/-+$/, "") || "follow-up";
 }
 
-const KEY_ORDER = ["title", "due", "owner", "expect", "if_pass", "if_fail", "change", "checks", "notify", "status", "created", "closed", "note"];
+const KEY_ORDER = [
+  "title", "due", "repeat", "times", "owner", "expect", "if_pass", "if_fail", "change", "follows", "checks", "notify",
+  "status", "created", "closed", "result", "note", "history",
+];
 
 function keyRank(key: string): number {
   return KEY_ORDER.includes(key) ? KEY_ORDER.indexOf(key) : KEY_ORDER.length;

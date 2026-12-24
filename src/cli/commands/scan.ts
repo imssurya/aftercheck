@@ -6,6 +6,7 @@ import type { DeferredCheck, ScanResult } from "../../scan/scan.js";
 import { parseCommandArgs } from "../args.js";
 import { createContext, UsageError } from "../context.js";
 import type { CliIo, CommandContext } from "../context.js";
+import { pick, withoutAnswered } from "./pick.js";
 
 const USAGE = `aftercheck scan [--days 30] [--all-projects] [--all] [--json]
 
@@ -15,6 +16,7 @@ const USAGE = `aftercheck scan [--days 30] [--all-projects] [--all] [--json]
   --days <n>        How far back to look (default 30)
   --all-projects    Every project, not only this repo
   --all             List the less certain matches too
+  --pick            Go through them one by one, and record the ones that still matter
   --review <n>      Judge n random likely matches (y/n) to see how often the scan is right`;
 
 const SHOWN = 20;
@@ -96,7 +98,7 @@ function printSummary(context: CommandContext, result: ScanResult, days: number,
   if (shown.length === 0) return;
   context.out("");
   if (!context.store.exists) context.out(`So the next one isn't forgotten: ${context.cli} init`);
-  context.out(`Still worth checking? Ask your agent to record it, or: ${context.cli} add "<what to check>" --due 3d --expect "<what should be true>"`);
+  context.out(`Record the ones that still matter: ${context.cli} scan --pick${options.allProjects ? " --all-projects" : ""}`);
 }
 
 export async function scanCommand(args: string[], io: CliIo): Promise<number> {
@@ -105,6 +107,7 @@ export async function scanCommand(args: string[], io: CliIo): Promise<number> {
     all: { type: "boolean" },
     "all-projects": { type: "boolean" },
     review: { type: "string" },
+    pick: { type: "boolean" },
   });
   if (values.help) {
     io.stdout(`${USAGE}\n`);
@@ -121,6 +124,11 @@ export async function scanCommand(args: string[], io: CliIo): Promise<number> {
   if (values.review !== undefined) {
     const likely = result.forgotten.filter((item) => item.confidence === "likely");
     return review(context, likely, wholeNumber(values.review, 50, "--review"));
+  }
+  result.forgotten = await withoutAnswered(result.forgotten, io.env);
+  if (values.pick) {
+    const picked = values.all ? result.forgotten : result.forgotten.filter((item) => item.confidence === "likely");
+    return pick(context, picked, allProjects);
   }
   if (context.json) context.printJson({ days, ...result });
   else printSummary(context, result, days, { all: values.all ?? false, allProjects });

@@ -22,6 +22,8 @@ export interface ClosedFollowup {
   title: string;
   owner?: string;
   note?: string;
+  /** Which round of a repeating follow-up was closed, starting at 1. */
+  round?: number;
 }
 
 export interface Notifier {

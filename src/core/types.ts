@@ -1,5 +1,5 @@
 import type { Link } from "../sources/source.js";
-import type { Change, Followup } from "./schema.js";
+import type { Change, Followup, FollowupResult } from "./schema.js";
 
 /** pass and fail come from a pass expression; pending waits for time or a person; error means the check couldn't run. */
 export type CheckStatus = "pass" | "fail" | "pending" | "error";
@@ -33,6 +33,14 @@ export interface CheckReport {
   window?: WindowReport;
 }
 
+/** How an earlier round, or the follow-up before this one, turned out. */
+export interface EarlierResult {
+  id: string;
+  due: string;
+  result?: FollowupResult;
+  note?: string;
+}
+
 export interface FollowupReport {
   id: string;
   path: string;
@@ -47,4 +55,8 @@ export interface FollowupReport {
   status: CheckStatus;
   ranAt: string;
   checks: CheckReport[];
+  /** For a repeating follow-up: which round this is, and how that reads ("2 of 3"). */
+  round?: { number: number; text: string };
+  /** What came before, oldest first. */
+  earlier?: EarlierResult[];
 }

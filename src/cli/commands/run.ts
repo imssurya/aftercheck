@@ -17,13 +17,16 @@ async function selectAndRun(
   const { followups, problems } = await context.load();
   reportProblems(context, problems);
   const selected: LoadedFollowup[] = ids.length > 0 ? [] : dueFollowups(followups, context.today);
+  const others = [...followups];
   for (const id of ids) {
     const store = await storeWith(context.store, id, context.io.env);
-    selected.push(findFollowup(store === context.store ? followups : (await loadFollowups(store)).followups, id));
+    const loaded = store === context.store ? followups : (await loadFollowups(store)).followups;
+    if (loaded !== followups) others.push(...loaded);
+    selected.push(findFollowup(loaded, id));
   }
   const reports: FollowupReport[] = [];
   for (const followup of selected) {
-    reports.push(await runFollowup(followup, { fetch: context.io.fetch, env: context.io.env, now: context.io.now }));
+    reports.push(await runFollowup(followup, { fetch: context.io.fetch, env: context.io.env, now: context.io.now, others }));
   }
   return { followups, selected, reports };
 }

@@ -54,8 +54,8 @@ async function call(github: GitHubApi, method: "GET" | "POST" | "PATCH", route: 
 }
 
 /** Finds the issue this follow-up opened before, by the hidden id marker. */
-async function findIssue(github: GitHubApi, id: string): Promise<Issue | undefined> {
-  const marker = idMarker(id);
+async function findIssue(github: GitHubApi, id: string, round: number | undefined): Promise<Issue | undefined> {
+  const marker = idMarker(id, round);
   for (let page = 1; page <= MAX_PAGES; page += 1) {
     const body = await call(github, "GET", `/issues?labels=${ISSUE_LABEL}&state=all&per_page=100&page=${page}`);
     const issues = z.array(issueSchema).parse(body);
@@ -77,7 +77,7 @@ function parseIssue(body: unknown): Issue {
 export const githubIssueNotifier = defineNotifier({
   name: "github-issue",
   description:
-    "Opens one GitHub issue per due follow-up (label: aftercheck), mentions the owner, and updates it on later runs. Comments when the result changes; closes it once the follow-up is done.",
+    "Opens one GitHub issue per due follow-up, or per round of a repeating one (label: aftercheck), mentions the owner, and updates it on later runs. Comments when the result changes; closes it once the follow-up is done.",
   env: [
     { name: "GITHUB_TOKEN", description: "Token that can write issues", secret: true, required: true },
     { name: "GITHUB_REPOSITORY", description: "owner/repo (set by GitHub Actions)", secret: false, required: true },
@@ -87,7 +87,7 @@ export const githubIssueNotifier = defineNotifier({
     const github = api(context);
     const body = renderMarkdown(report);
     const title = issueTitle(report);
-    const existing = await findIssue(github, report.id);
+    const existing = await findIssue(github, report.id, report.round?.number);
     if (!existing) {
       const created = parseIssue(await call(github, "POST", "/issues", { title, body, labels: [ISSUE_LABEL] }));
       return { action: "created", message: `opened issue #${created.number}`, url: created.html_url };
@@ -108,7 +108,7 @@ export const githubIssueNotifier = defineNotifier({
   },
   close: async (followup, context): Promise<NotifyResult> => {
     const github = api(context);
-    const existing = await findIssue(github, followup.id);
+    const existing = await findIssue(github, followup.id, followup.round);
     if (!existing || existing.state !== "open") {
       return { action: "skipped", message: "no open issue to close" };
     }

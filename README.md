@@ -99,7 +99,8 @@ A replay of a real run (Claude Code with the aftercheck plugin, Haiku, a repo wi
 
 ![Claude says to watch timeout rates over the next few days; the follow-up guard stops it; Claude records a follow-up due 2026-12-11](https://raw.githubusercontent.com/imssurya/aftercheck/main/docs/guard-demo.svg)
 
-- It only acts in repos that have a `.aftercheck/` folder, and lets Claude stop the second time, so it can't loop.
+- It only acts in repos that have a `.aftercheck/` folder, or everywhere once you set up
+  [private follow-ups](#every-project-on-your-machine). It stays quiet when Claude scheduled its own return, and lets Claude stop the second time, so it can't loop.
 - It reads Claude's last message and the current turn of the transcript; nothing leaves your machine. It takes about
   40 ms.
 - `AFTERCHECK_GUARD=off` turns it off. `aftercheck hook stop --verbose` explains a decision.
@@ -133,6 +134,25 @@ npx aftercheck done <id> --note "Held at 18.9%"
 npx aftercheck snooze <id> 3d
 ```
 
+## Every project on your machine
+
+Not everything belongs in a repo: a folder that isn't one, a client's project, a check only you care about. Set up
+private follow-ups once, and they work in every folder:
+
+```sh
+npx aftercheck init --private      # creates ~/.aftercheck; nothing in it leaves your machine
+npx aftercheck next                # every project in one list: overdue, today, this week, later, recently closed
+```
+
+- A repo with its own `.aftercheck/` keeps using it, so teams and the GitHub Action work as before. Everything else goes
+  to `~/.aftercheck` (or `AFTERCHECK_HOME`), one folder per project. Git worktrees share their main checkout's.
+- `run`, `done`, `snooze` and `record` find a follow-up by its id from any folder.
+- With the full Claude Code plugin, each session starts with what's due in that project, and names the others once a day.
+- `aftercheck move --private` takes a repo's follow-ups out of it, and `move --repo` puts them back.
+- `aftercheck scan --all-projects --pick` goes through the checks your agent forgot, and records the ones you choose.
+
+## Working on aftercheck itself
+
 To use a local checkout instead of npm:
 
 ```sh
@@ -148,14 +168,18 @@ accept any unique part of it (`aftercheck run image-resize`).
 | Field | Required | What it is |
 |---|---|---|
 | `title` | yes | What to check, as a short sentence. |
-| `due` | yes | The day it falls due, `YYYY-MM-DD`. `add` also takes `5d`, `2w`, `tomorrow`. |
+| `due` | yes | The day it falls due, `YYYY-MM-DD`. `add` also takes `5d`, `2w`, `1mo`, `tomorrow`. |
+| `repeat`, `times` | | Do it again every `7d`, `2w` or `1mo`, and how many rounds in all. Without `times` it goes on until it's dropped. |
 | `expect` | yes | What should be true if the change worked, with numbers when there are any. |
 | `if_pass`, `if_fail` | | What to do next, decided before the numbers are in. Shown with the result; aftercheck never runs it. |
 | `owner` | | Who to tell, e.g. `"@octocat"`. Mentioned in the GitHub issue. |
 | `change` | | `summary`, `pr`, `commit`, `release`, and `shipped` (a date or ISO datetime: when it went live). |
+| `follows` | | The id of the follow-up before this one, e.g. week 1 when this is week 2. `run` shows how it turned out. |
 | `checks` | | Metric checks and checklists, each with a `source`. |
 | `notify` | | Where to report when it's due: `[github-issue]`. |
-| `status` | | `open` (default) or `done`. `done`, `closed` and `note` are set by `aftercheck done`. |
+| `status` | | `open` (default) or `done`. `done`, `closed`, `result` and `note` are set by `aftercheck done` and `drop`. |
+| `result` | | `pass`, `fail` or `dropped`. The pass rule sets it when an agent check was recorded; otherwise `done --result` does. |
+| `history` | | Finished rounds of a repeating follow-up, with their results and readings. Written by aftercheck. |
 
 The JSON Schema ([`schema/followup.schema.json`](schema/followup.schema.json)) gives completion and hover docs in
 editors with the YAML language server: new files start with a `# yaml-language-server: $schema=…` line.
@@ -163,11 +187,15 @@ editors with the YAML language server: new files start with a `# yaml-language-s
 **Windows.** A metric check compares an *after* window with a *baseline* window. Both are measured from
 `change.shipped` (or the follow-up's `created` date): `window: 7d` is the 7 days after, `baseline: 7d` the 7 days
 before. Without `window`, the after-window runs to the end of the due day. Without `baseline`, it is as long as the
-window. If you run a check early, it says how much of the window has passed.
+window. If you run a check early, it says how much of the window has passed. In a repeating follow-up each round is
+measured from the one before it, and the baseline stays the time before the change.
 
 **Pass rules.** `pass:` is a small, safe expression over the source's values (no `eval`): numbers and percentages
 (`18%`), `+ - * /`, `< <= > >= == !=`, `and`/`or`/`not`, parentheses, and `abs`, `min`, `max`. For example
 `after >= baseline - 0.01`, `ratio >= 0.95`, `new_issues == 0 and regressed_issues <= 1`. Each source has a default.
+
+**Commands.** An agent check can name the script that prints its numbers: `run: ./measure.sh`. aftercheck shows it and
+never runs it. The agent does, under your normal permissions.
 
 **Statuses.** A check is `pass` or `fail` (from its pass rule), `pending` (waiting for time or a person) or `error`
 (it couldn't run, e.g. a missing key or a page that can't be reached). A follow-up's status is the worst of its checks: fail, then error, then
@@ -282,18 +310,23 @@ There is also a composite action ([`action.yml`](action.yml)) that runs the same
 ## CLI
 
 ```
-aftercheck scan [--days 30] [--all-projects]          checks your agent put off and never recorded
+aftercheck scan [--all-projects] [--pick]             checks your agent put off and never recorded; --pick records them
 aftercheck add <title> --due <when> --expect <text>   record a follow-up (add --help for all flags)
 aftercheck list [--all]                               open follow-ups, soonest first
 aftercheck due [--within <days>]                      what is due today or overdue
+aftercheck next                                       every project in one list
 aftercheck run [id…]                                  run the checks of due (or given) follow-ups
 aftercheck report [id…] [--notify]                    Markdown report; --notify sends it (GitHub issue)
 aftercheck record <id> --value <name>=<n> --evidence <text>   save an agent check's reading
-aftercheck done <id> [--note <text>] [--item <n>]     close a follow-up, or tick checklist items
+aftercheck done <id> [--result pass|fail] [--note <text>]   close a follow-up, or save a repeating one's round
+aftercheck done <id> --item <n>                       tick a checklist item
+aftercheck drop <id> [--note <text>]                  close one nobody needs any more; stops a repeating one
 aftercheck snooze <id> <when>                         move the due date (3d, 1w, 2026-12-20)
 aftercheck validate                                   check every file against the schema
 aftercheck sources                                    sources and notifiers, with examples
 aftercheck init [--dry-run] [--agents a,b]           set up this repo for the agents it uses (init --help)
+aftercheck init --private                             set up private follow-ups for every folder
+aftercheck move --private | --repo                    move a project's follow-ups out of the repo, or into it
 aftercheck hook session-start | stop                  agent hooks: due follow-ups; the follow-up guard
 aftercheck mcp                                        the MCP server (stdio)
 ```

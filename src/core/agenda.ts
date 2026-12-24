@@ -1,0 +1,99 @@
+/** One list of follow-ups across projects, for `aftercheck next`, the MCP server and the board. */
+import path from "node:path";
+import type { Env } from "../guard/stop-guard.js";
+import { addDays } from "./dates.js";
+import { listProjects } from "./projects.js";
+import type { Project, ProjectFollowups } from "./projects.js";
+import { repeatText } from "./repeat.js";
+import type { FollowupResult } from "./schema.js";
+import { loadFollowups } from "./store.js";
+import type { FileProblem, Store } from "./store.js";
+import type { LoadedFollowup } from "./types.js";
+
+export interface AgendaItem {
+  project: string;
+  /** The project's folder. */
+  root: string;
+  /** The folder with the follow-up's file. */
+  dir: string;
+  id: string;
+  title: string;
+  due: string;
+  expect: string;
+  checks: string[];
+  /** "2 of 3" or "every 1mo", for a repeating follow-up. */
+  repeats?: string;
+}
+
+export interface ClosedItem {
+  project: string;
+  id: string;
+  title: string;
+  closed: string;
+  result?: FollowupResult;
+  note?: string;
+}
+
+export interface Agenda {
+  today: string;
+  overdue: AgendaItem[];
+  dueToday: AgendaItem[];
+  /** Due in the next 7 days. */
+  thisWeek: AgendaItem[];
+  later: AgendaItem[];
+  /** Closed in the last 14 days, newest first. Each finished round of a repeating follow-up counts. */
+  closed: ClosedItem[];
+  problems: FileProblem[];
+}
+
+const WEEK = 7;
+const RECENT = 14;
+
+function closedItems(project: string, { id, data }: LoadedFollowup): ClosedItem[] {
+  const rounds = data.history.map(({ closed, result, note }) => ({ project, id, title: data.title, closed, result, note }));
+  if (data.status !== "done") return rounds;
+  return [...rounds, { project, id, title: data.title, closed: data.closed ?? data.due, result: data.result, note: data.note }];
+}
+
+export function buildAgenda(projects: readonly ProjectFollowups[], today: string): Agenda {
+  const open = projects
+    .flatMap(({ name, store, followups }) =>
+      followups
+        .filter((item) => item.data.status === "open")
+        .map(({ id, data }): AgendaItem => ({
+          project: name,
+          root: store.root,
+          dir: store.dir,
+          id,
+          title: data.title,
+          due: data.due,
+          expect: data.expect,
+          checks: data.checks.map((check) => check.source),
+          repeats: repeatText(data),
+        })),
+    )
+    .toSorted((a, b) => a.due.localeCompare(b.due) || a.id.localeCompare(b.id));
+  const weekEnd = addDays(today, WEEK);
+  const since = addDays(today, -RECENT);
+  return {
+    today,
+    overdue: open.filter((item) => item.due < today),
+    dueToday: open.filter((item) => item.due === today),
+    thisWeek: open.filter((item) => item.due > today && item.due <= weekEnd),
+    later: open.filter((item) => item.due > weekEnd),
+    closed: projects
+      .flatMap(({ name, followups }) => followups.flatMap((item) => closedItems(name, item)))
+      .filter((item) => item.closed >= since)
+      .toSorted((a, b) => b.closed.localeCompare(a.closed)),
+    problems: projects.flatMap((project) => project.problems),
+  };
+}
+
+/** The agenda of every known project, and of `current` when it isn't one of them. */
+export async function loadAgenda(env: Env, today: string, current?: Store): Promise<Agenda> {
+  const projects: Project[] = await listProjects(env);
+  if (current?.exists && !projects.some((project) => project.store.dir === current.dir)) {
+    projects.push({ name: path.basename(current.root), store: current });
+  }
+  return buildAgenda(await Promise.all(projects.map(async (project) => ({ ...project, ...(await loadFollowups(project.store)) }))), today);
+}

@@ -1,11 +1,14 @@
 import { z } from "zod";
-import { addFollowup, closeFollowup, dueFollowups, getFollowup, InvalidFollowupError, recordResult } from "../core/actions.js";
+import { addFollowup, closeFollowup, dueFollowups, InvalidFollowupError, recordResult } from "../core/actions.js";
+import { loadAgenda } from "../core/agenda.js";
+import type { Agenda, AgendaItem } from "../core/agenda.js";
 import { localDate, whenText } from "../core/dates.js";
-import { rememberRepo, storeWith } from "../core/projects.js";
+import { fullId, rememberRepo, storeWith } from "../core/projects.js";
+import { repeatText } from "../core/repeat.js";
 import { renderText } from "../core/report.js";
 import { runFollowup } from "../core/runner.js";
-import { changeSchema, formatIssues, withoutNulls } from "../core/schema.js";
-import { FollowupNotFoundError, loadFollowups, resolveStore } from "../core/store.js";
+import { changeSchema, formatIssues, repeatSchema, resultSchema, withoutNulls } from "../core/schema.js";
+import { findFollowup, FollowupNotFoundError, loadFollowups, resolveStore } from "../core/store.js";
 import type { Store } from "../core/store.js";
 import type { LoadedFollowup } from "../core/types.js";
 import { NOTIFIERS } from "../notifiers/index.js";
@@ -22,6 +25,9 @@ export interface ToolEnvironment {
 const addInputSchema = z.strictObject({
   title: z.string().min(1).describe("What to check, as a short sentence."),
   due: z.string().min(1).describe("YYYY-MM-DD, or from today: 3d, 5d, 2w. Pick when the data will mean something."),
+  repeat: repeatSchema.optional().describe("Do it again this often: 7d, 2w, 1mo. Closing a round saves its result and moves the date on."),
+  times: z.number().int().min(2).optional().describe("How many rounds in all, e.g. 3 weekly readings. Needs repeat. Default: until it's dropped."),
+  follows: z.string().min(1).optional().describe("The id of the follow-up before this one (week 1, when this is week 2)."),
   expect: z.string().min(1).describe('What should be true if the change worked, with a number: "conversion stays at 18% or better".'),
   if_pass: z.string().min(1).optional().describe("What to do if it passes, agreed now, before the numbers are in."),
   if_fail: z.string().min(1).optional().describe('What to do if it fails, e.g. "turn the flag off". Shown when due; never run by aftercheck.'),
@@ -38,6 +44,7 @@ const addInputSchema = z.strictObject({
 
 const listInputSchema = z.strictObject({
   within_days: z.number().int().min(0).optional().describe("Also include follow-ups due in the next N days."),
+  all_projects: z.boolean().optional().describe("Every project on this machine: overdue, today, this week, later, and recently closed with results."),
   all_open: z.boolean().optional().describe("List every open follow-up, due or not."),
 });
 
@@ -55,6 +62,9 @@ const recordInputSchema = z.strictObject({
 const closeInputSchema = z.strictObject({
   id: z.string().min(1).describe("The follow-up id, or a unique part of it."),
   note: z.string().optional().describe("What happened, with the numbers. Saved in the file."),
+  result: resultSchema
+    .optional()
+    .describe("pass, fail, or dropped when nobody needs it any more. Leave it out after record_result: the pass rule decides."),
 });
 
 function inputSchema(schema: z.ZodType): Record<string, unknown> {
@@ -74,7 +84,8 @@ function describe(followup: LoadedFollowup, today: string): string {
   const { data } = followup;
   const checks = data.checks.length > 0 ? data.checks.map((check) => check.source).join(", ") : "none (a reminder)";
   const owner = data.owner ? `; owner ${data.owner}` : "";
-  const when = data.status === "done" ? "done" : whenText(data.due, today);
+  const repeats = repeatText(data);
+  const when = `${data.status === "done" ? "done" : whenText(data.due, today)}${repeats ? `, ${repeats}` : ""}`;
   return `- ${followup.id}: ${data.title} (${when}, ${data.due}). Expected: ${data.expect}. Checks: ${checks}${owner}`;
 }
 
@@ -87,6 +98,24 @@ async function safely(work: () => Promise<ToolResult>): Promise<ToolResult> {
     }
     throw error;
   }
+}
+
+function agendaSection(heading: string, items: readonly AgendaItem[]): string[] {
+  if (items.length === 0) return [];
+  return [`${heading}:`, ...items.map((item) => `- [${item.project}] ${item.id}: ${item.title} (${item.due}${item.repeats ? `, ${item.repeats}` : ""})`)];
+}
+
+function agendaText(agenda: Agenda): string {
+  const closed = agenda.closed.map((item) => `- [${item.project}] ${item.id}: ${item.result ?? "done"} on ${item.closed}${item.note ? `, ${item.note}` : ""}`);
+  const lines = [
+    ...agendaSection("Overdue", agenda.overdue),
+    ...agendaSection("Due today", agenda.dueToday),
+    ...agendaSection("In the next 7 days", agenda.thisWeek),
+    ...agendaSection("Later", agenda.later),
+    ...(closed.length > 0 ? ["Recently closed:", ...closed] : []),
+    ...(agenda.problems.length > 0 ? [`(${agenda.problems.length} follow-up file(s) are invalid and were skipped.)`] : []),
+  ];
+  return lines.length > 0 ? `Today is ${agenda.today}.\n${lines.join("\n")}` : "No follow-ups in any project.";
 }
 
 function saved(where: Store, file: string): string {
@@ -112,7 +141,8 @@ export function createTools(environment: ToolEnvironment): McpTool[] {
           // Write the checks as the agent gave them, without zod's defaults filled in.
           const checks = Array.isArray(args.checks) ? args.checks.map(withoutNulls) : undefined;
           const where = await store(true);
-          const created = await addFollowup(where, { ...input, checks }, today());
+          const follows = input.follows === undefined ? undefined : await fullId(await store(), input.follows, environment.env);
+          const created = await addFollowup(where, { ...input, checks, follows }, today());
           await rememberRepo({ ...where, exists: true }, environment.env).catch(() => undefined);
           const next = where.isPrivate ? "It's private to this machine, so there is nothing to commit." : "Commit it with the change.";
           return { text: `Created ${created.path} (id ${created.id}, due ${created.data.due}). ${next}` };
@@ -126,6 +156,7 @@ export function createTools(environment: ToolEnvironment): McpTool[] {
       call: (args) =>
         safely(async () => {
           const input = parseArgs(listInputSchema, args);
+          if (input.all_projects) return { text: agendaText(await loadAgenda(environment.env, today(), await store())) };
           const { followups, problems } = await loadFollowups(await store());
           const day = today();
           const picked = input.all_open
@@ -146,8 +177,13 @@ export function createTools(environment: ToolEnvironment): McpTool[] {
       call: (args) =>
         safely(async () => {
           const { id } = parseArgs(idInputSchema, args);
-          const followup = await getFollowup(await storeOf(id), id);
-          const report = await runFollowup(followup, { fetch: environment.fetch, env: environment.env, now: environment.now() });
+          const { followups } = await loadFollowups(await storeOf(id));
+          const report = await runFollowup(findFollowup(followups, id), {
+            fetch: environment.fetch,
+            env: environment.env,
+            now: environment.now(),
+            others: followups,
+          });
           return { text: renderText(report) };
         }),
     },
@@ -169,15 +205,19 @@ export function createTools(environment: ToolEnvironment): McpTool[] {
     {
       name: "close_followup",
       description:
-        "Mark a follow-up done, with a note of what happened. Only when the user agrees it is settled. The answer says whether there is a file to commit.",
+        "Mark a follow-up done, with a note of what happened. A repeating one saves this round and moves to its next date; result: dropped ends it. Only when the user agrees it is settled. The answer says whether there is a file to commit.",
       inputSchema: inputSchema(closeInputSchema),
       annotations: { title: "Close a follow-up", readOnlyHint: false, destructiveHint: false, idempotentHint: true },
       call: (args) =>
         safely(async () => {
-          const { id, note } = parseArgs(closeInputSchema, args);
+          const { id, note, result } = parseArgs(closeInputSchema, args);
           const where = await storeOf(id);
-          const closed = await closeFollowup(where, id, { today: today(), note });
-          return { text: `Closed ${closed.id}. ${saved(where, closed.path)}` };
+          const closed = await closeFollowup(where, id, { today: today(), note, result });
+          const { status, history, due } = closed.data;
+          const goesOn = status === "open";
+          const outcome = (goesOn ? history.at(-1)?.result : closed.data.result) ?? "no result";
+          const what = goesOn ? `Saved round ${history.length} of ${closed.id} (${outcome}). It repeats: next on ${due}.` : `Closed ${closed.id} (${outcome}).`;
+          return { text: `${what} ${saved(where, closed.path)}` };
         }),
     },
   ];

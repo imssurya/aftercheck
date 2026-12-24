@@ -32,6 +32,11 @@ export const agentSchema = z
       .describe(
         "What to measure and where, for an agent that hasn't seen this session: the tool or page, the filters, and what each value in `pass` means.",
       ),
+    run: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("The command that prints the numbers, e.g. ./measure.sh. Shown to the agent, which runs it under the user's normal permissions; aftercheck never runs it."),
     window: metricFields.window,
     baseline: metricFields.baseline,
     pass: passSchema.describe(
@@ -61,7 +66,9 @@ function rangeText(range: TimeRange): string {
 function instructions(config: AgentCheck, context: SourceContext): string[] {
   const needed = valuesNeeded(config.pass);
   const { anchor, plannedEnd, baseline } = context.windows;
-  const lines = [`measure: ${config.measure}`, `after: ${rangeText({ from: anchor, to: plannedEnd })}`];
+  const lines = [`measure: ${config.measure}`];
+  if (config.run) lines.push(`command: ${config.run} (for you to run in the project's folder, after a look at what it does)`);
+  lines.push(`after: ${rangeText({ from: anchor, to: plannedEnd })}`);
   // Agents name values freely: timeouts_baseline, views_before.
   if (config.baseline !== undefined || needed.some((name) => /baseline|before/i.test(name))) lines.push(`baseline: ${rangeText(baseline)}`);
   lines.push(`then record check ${context.checkNumber} with evidence and: ${needed.join(", ")}`);

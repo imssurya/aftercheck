@@ -51,7 +51,7 @@ describe("store", () => {
 
   describe("findFollowup", () => {
     const followups = ["2026-12-01-photos-load", "2026-12-02-photos-load-fast", "2026-12-03-signup-rate"].map(
-      (id): LoadedFollowup => ({ id, path: `${id}.yml`, data: { title: id, due: "2026-12-10", expect: "e", checks: [], notify: [], status: "open" } }),
+      (id): LoadedFollowup => ({ id, path: `${id}.yml`, data: { title: id, due: "2026-12-10", expect: "e", checks: [], notify: [], status: "open", history: [] } }),
     );
 
     it("matches the full id, the slug, or a unique prefix", () => {

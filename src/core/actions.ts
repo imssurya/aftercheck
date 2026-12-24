@@ -6,10 +6,12 @@ import type { Document } from "yaml";
 import { readingSchema, valuesNeeded } from "../sources/agent.js";
 import { getNotifier } from "../notifiers/index.js";
 import type { ClosedFollowup, NotifyResult } from "../notifiers/notifier.js";
-import { addDays, resolveDate } from "./dates.js";
+import { addDays, endOfDay, resolveDate } from "./dates.js";
 import { errorMessage, redact } from "./redact.js";
+import { isLastRound, nextDue, roundOf } from "./repeat.js";
+import { recordedResult } from "./runner.js";
 import { followupSchema, formatIssues, withoutNulls } from "./schema.js";
-import type { Followup } from "./schema.js";
+import type { Followup, FollowupResult } from "./schema.js";
 import { editFollowup, findFollowup, loadFollowups, slugify, writeNewFollowup } from "./store.js";
 import type { Store } from "./store.js";
 import type { FollowupReport, LoadedFollowup } from "./types.js";
@@ -26,6 +28,12 @@ export interface AddInput {
   title: string;
   /** YYYY-MM-DD, today, tomorrow, or a duration from today such as 5d. */
   due: string;
+  /** Do it again this often: 7d, 2w, 1mo. */
+  repeat?: string;
+  /** How many rounds in all. */
+  times?: number;
+  /** The full id of the follow-up before this one. */
+  follows?: string;
   expect: string;
   if_pass?: string;
   if_fail?: string;
@@ -52,6 +60,9 @@ export async function addFollowup(store: Store, input: AddInput, today: string):
   const candidate = {
     title: input.title,
     due,
+    repeat: input.repeat ?? undefined,
+    times: input.times ?? undefined,
+    follows: input.follows ?? undefined,
     owner: input.owner ?? undefined,
     expect: input.expect,
     if_pass: input.if_pass ?? undefined,
@@ -82,15 +93,57 @@ export async function getFollowup(store: Store, ref: string): Promise<LoadedFoll
   return findFollowup(followups, ref);
 }
 
-export async function closeFollowup(
-  store: Store,
-  ref: string,
-  options: { today: string; note?: string },
-): Promise<LoadedFollowup> {
+export interface CloseOptions {
+  today: string;
+  note?: string;
+  /** Default: what the pass rule says, when everything it needs is recorded. */
+  result?: FollowupResult;
+}
+
+/** Moves a repeating follow-up to its next round: the result goes to `history`, readings and ticks are cleared. */
+function startNextRound(doc: Document, followup: Followup, repeat: string, options: CloseOptions, result?: FollowupResult): void {
+  const readings = followup.checks.flatMap((check, index) =>
+    check.source === "agent" ? (check.results ?? []).map((reading) => ({ check: index + 1, ...reading })) : [],
+  );
+  const round = {
+    due: followup.due,
+    closed: options.today,
+    ...(result ? { result } : {}),
+    ...(options.note ? { note: options.note } : {}),
+    ...(readings.length > 0 ? { readings } : {}),
+  };
+  if (isSeq(doc.get("history", true))) doc.addIn(["history"], doc.createNode(round));
+  else doc.set("history", doc.createNode([round]));
+  doc.set("due", nextDue(followup, repeat, options.today));
+  followup.checks.forEach((check, index) => {
+    if (check.source === "agent") doc.deleteIn(["checks", index, "results"]);
+    if (check.source !== "manual") return;
+    check.items.forEach((_item, item) => {
+      const node = doc.getIn(["checks", index, "items", item], true);
+      if (isMap(node)) node.set("done", false);
+    });
+  });
+}
+
+/**
+ * Closes a follow-up with its result. A repeating one stays open and moves to its next date, until its last round or
+ * until it's dropped.
+ */
+export async function closeFollowup(store: Store, ref: string, options: CloseOptions): Promise<LoadedFollowup> {
   const target = await getFollowup(store, ref);
+  const { data: before } = target;
+  const result = options.result ?? (await recordedResult(target, endOfDay(options.today)));
+  const { repeat } = before;
+  const goesOn = repeat !== undefined && before.status === "open" && result !== "dropped" && !isLastRound(before);
   const data = await editFollowup(target.path, (doc) => {
+    if (goesOn) {
+      startNextRound(doc, before, repeat, options, result);
+      return;
+    }
     doc.set("status", "done");
     doc.set("closed", options.today);
+    if (result) doc.set("result", result);
+    else doc.delete("result");
     if (options.note) doc.set("note", options.note);
   });
   return { ...target, data };
@@ -203,7 +256,10 @@ export async function snoozeFollowup(
   if (due <= options.today) throw new InvalidFollowupError([`Snooze to a day after today (${options.today}).`]);
   const data = await editFollowup(target.path, (doc) => {
     doc.set("due", due);
-    if (target.data.status === "done") doc.set("status", "open");
+    if (target.data.status === "done") {
+      doc.set("status", "open");
+      doc.delete("result"); // It's being checked again.
+    }
   });
   return { ...target, data };
 }
@@ -278,7 +334,9 @@ export async function closeNotified(
 ): Promise<NotifyOutcome[]> {
   const outcomes: NotifyOutcome[] = [];
   for (const followup of followups) {
-    if (followup.data.status !== "done") continue;
+    const isDone = followup.data.status === "done";
+    const last = followup.data.history.at(-1);
+    if (!isDone && !last) continue;
     for (const name of options.only ?? followup.data.notify) {
       const notifier = getNotifier(name);
       const scoped = notifierContext(name, options);
@@ -287,7 +345,8 @@ export async function closeNotified(
         id: followup.id,
         title: followup.data.title,
         owner: followup.data.owner,
-        note: followup.data.note,
+        note: isDone ? followup.data.note : last?.note,
+        round: isDone ? roundOf(followup.data) : followup.data.history.length,
       };
       try {
         const result = await notifier.close(closed, { fetch: options.fetch, now: options.now, ...scoped });
