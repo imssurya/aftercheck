@@ -1,7 +1,7 @@
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { appInfo, plist, stableNodePath } from "../../src/cli/commands/menubar.js";
+import { appInfo, plist, stableNodePath, swiftTarget } from "../../src/cli/commands/menubar.js";
 import { runCli } from "../helpers/cli.js";
 import { tempFolder } from "../helpers/temp.js";
 
@@ -29,6 +29,11 @@ describe("aftercheck menubar", () => {
     expect(await stableNodePath(real, path.join(base, "other"))).toBe(real);
     await writeFile(path.join(base, "other/node"), "changed");
     expect(await stableNodePath(real, undefined)).toBe(real);
+  });
+
+  it("is built for the oldest macOS it says it runs on, whatever Xcode would pick", () => {
+    expect(swiftTarget("arm64")).toBe(`arm64-apple-macosx${String(appInfo("1.2.3").LSMinimumSystemVersion)}`);
+    expect(swiftTarget("x64")).toMatch(/^x86_64-apple-macosx\d+\.0$/);
   });
 
   it("names the app's icon", () => {

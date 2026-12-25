@@ -27,6 +27,7 @@ const USAGE = `aftercheck menubar --install [--no-login] [--agent <name>] | --un
 const BUNDLE_ID = "io.github.imssurya.aftercheck.menubar";
 const EXECUTABLE = "AftercheckBar";
 const APP_ICON = "icon.icns";
+const OLDEST_MACOS = "13.0";
 /** What the app needs to run the board without npm or a network. */
 const PACKAGE_FILES = ["package.json", "dist", "board"];
 const DEPENDENCIES = ["yaml", "zod"];
@@ -123,10 +124,15 @@ export function appInfo(version: string): { [key: string]: PlistValue } {
     CFBundlePackageType: "APPL",
     CFBundleShortVersionString: version,
     CFBundleVersion: version,
-    LSMinimumSystemVersion: "13.0",
+    LSMinimumSystemVersion: OLDEST_MACOS,
     LSUIElement: true,
     NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
   };
+}
+
+/** Without it, swiftc picks a macOS by itself. An older Xcode can pick one that's newer than this Mac's, which then won't open the app. */
+export function swiftTarget(arch: string): string {
+  return `${arch === "x64" ? "x86_64" : arch}-apple-macosx${OLDEST_MACOS}`;
 }
 
 interface InstallOptions {
@@ -151,7 +157,7 @@ async function buildApp(context: CommandContext, app: string, agent: string | un
   await copyPackage(path.join(resources, "aftercheck"));
   const source = path.join(path.dirname(app), "AftercheckBar.swift");
   await writeFile(source, await packageFile("menubar/AftercheckBar.swift"));
-  mustRun("Compiling the app", "xcrun", ["swiftc", "-O", "-swift-version", "5", "-parse-as-library", source, "-o", executable]);
+  mustRun("Compiling the app", "xcrun", ["swiftc", "-O", "-swift-version", "5", "-target", swiftTarget(process.arch), "-parse-as-library", source, "-o", executable]);
   // Signed for this Mac only. macOS wants a signature before an app may send notifications.
   mustRun("Signing the app", "codesign", ["--force", "--sign", "-", app]);
 }
@@ -234,7 +240,7 @@ export async function menubarCommand(args: string[], io: CliIo): Promise<number>
   }
   const atLogin = !values["no-login"];
   await install(context, places, { atLogin, agent });
-  context.out(`${context.style("Installed", "green")} ${relativePath(context, places.app)}. Look for the clock with a checkmark in your menu bar.`);
+  context.out(`${context.style("Installed", "green")} ${relativePath(context, places.app)}. Look for the winking face in your menu bar.`);
   context.out(`macOS asks once whether it may send notifications. Missed it? Right-click the icon.${atLogin ? " It starts by itself when you log in." : ""}`);
   context.out(context.style(`Update it by running this again. Remove it: ${context.cli} menubar --uninstall`, "dim"));
   return 0;
