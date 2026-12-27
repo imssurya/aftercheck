@@ -182,6 +182,7 @@ pending, then pass.
 | `posthog` | Funnel (`funnel: [a, b, …]`) or trend (`event: x`, `math: total \| dau`) | `after`, `baseline`, `change`, `ratio`, and totals | `POSTHOG_API_KEY` (personal key, `query:read`), `POSTHOG_PROJECT_ID`, `POSTHOG_HOST` |
 | `sentry` | Issues first seen after `shipped` (and their rate vs the baseline window), and regressed ones | `new_issues`, `new_issues_per_day`, `baseline_new_issues`, `baseline_new_issues_per_day`, `regressed_issues`, `issues`, `events`, `users` | `SENTRY_AUTH_TOKEN` (`event:read`), `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_URL` |
 | `github` | CI failure rate, new bug reports and revert commits since the change, vs the baseline. **No key** for public repos; in Actions it uses `GITHUB_TOKEN` | `ci_failure_rate`, `baseline_ci_failure_rate`, `new_issues_per_day`, `baseline_new_issues_per_day`, `reverts`, … | `GITHUB_TOKEN` (optional), `GITHUB_REPOSITORY` |
+| `npm-downloads` | Downloads per UTC day for a public package (`package: "@scope/name"`). The release day goes into the after window. The summary flags incomplete counts for today. | `after`, `baseline`, `after_total`, `baseline_total` | |
 | `manual` | A checklist (`items:`) a person ticks with `aftercheck done <id> --item <n>` | `done`, `total` | |
 
 | Notifier | What it does | Variables |
